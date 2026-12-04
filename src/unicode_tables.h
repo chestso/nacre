@@ -6,7 +6,7 @@
  *   emoji/emoji-data.txt                   18.0.0   sha256 80d00f8e616a0ef2
  *   emoji/emoji-variation-sequences.txt    18.0.0   sha256 ff1707564aa1f1b2
  *   DerivedCoreProperties.txt              18.0.0   sha256 09c928886a178fca
- *   gen_unicode_tables.py                           sha256 8a182459ded9269c  (this generator)
+ *   gen_unicode_tables.py                           sha256 74b2d5b570cd4e85  (this generator)
  *
  * Regenerate:
  *   scripts/sync-unicode-tables.sh   (needs a coffer checkout: $COFFER)
