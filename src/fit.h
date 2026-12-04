@@ -12,10 +12,10 @@
  * screen never yields zero rows, and the app's floor (min_rows) can never
  * smuggle a frame off the bottom.
  *
- * Internal to boba (not installed): these are building blocks, not API. */
+ * Internal to nacre (not installed): these are building blocks, not API. */
 
-#ifndef BOBA_FIT_H
-#define BOBA_FIT_H
+#ifndef NACRE_FIT_H
+#define NACRE_FIT_H
 
 /* Rows/columns the app reserves for itself around a component's area.
  * For an absolutely-placed component, "above" is also how a first screen
@@ -54,4 +54,4 @@ int tui_fit_rows(int total, int term_h, const TuiFitInsets *insets,
  * unclipped component wants. Otherwise returns at least 1. */
 int tui_fit_cols(int term_w, const TuiFitInsets *insets, int max_cols);
 
-#endif /* BOBA_FIT_H */
+#endif /* NACRE_FIT_H */

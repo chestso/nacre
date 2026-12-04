@@ -17,10 +17,10 @@
 #define DEVNULL "/dev/null"
 #endif
 
-#include <boba/ansi_sequences.h>
-#include <boba/cmd.h>
-#include <boba/component.h>
-#include <boba/runtime.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/cmd.h>
+#include <nacre/component.h>
+#include <nacre/runtime.h>
 
 /* Tests use tui_runtime_exec() to drive clipboard commands directly,
  * outside the update() loop, since that's the path under test. */

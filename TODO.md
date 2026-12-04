@@ -85,7 +85,7 @@ state) that tests can call on its own.
 
 ## Streaming transcript (step 3+)
 
-The transcript component landed in `include/boba/stream.h`; the terminal
+The transcript component landed in `include/nacre/stream.h`; the terminal
 capability probe and the IMAGE commit gate landed with it in
 `terminal_profile.h`. The probe's completion signal is the deadline,
 never a single reply (FIFO answers arrive in one burst; resolving on DA1
@@ -98,7 +98,7 @@ next steps:
   `q=2`, `C=1` — the terminal must not move the cursor, our row
   terminators own the geometry) with 4096-byte `m=1/m=0` chunking,
   iTerm2 `OSC 1337 File=inline=1` (PNG/JPEG/GIF), `tui_row_image`'s row
-  accounting, `blk.image_id` boba-assigned (monotonic across clear),
+  accounting, `blk.image_id` nacre-assigned (monotonic across clear),
   the profile copied into the transcript per commit pass, and
   `emit_unit`'s measure/render_image branch with a DEFER queue: an
   IMAGE unit frozen before the profile resolves (and everything
@@ -121,7 +121,7 @@ next steps:
 
 ## Status line component
 
-The status row is now `TuiStatusLine` (`include/boba/components/statusline.h`):
+The status row is now `TuiStatusLine` (`include/nacre/components/statusline.h`):
 a declared segment list with left / fill / right packing, `priority` /
 `min_cols` elision, an eager layout and a pure `view`. It used to be a field
 of `TuiTextInput` (`TuiSpan`, `tui_textinput_set_status_line`), which is
@@ -131,7 +131,7 @@ deleted. Deferred:
   the one gap nevermore declares, and a bounded segment is a row policy
   nobody has asked for.
 - **A tmux e2e app**: the component is unit-tested end to end (declarations
-  in, painted bytes out) and exercised through nevermore, but boba's tmux
+  in, painted bytes out) and exercised through nevermore, but nacre's tmux
   apps do not register one, so there is no standalone paint test in a real
   terminal. Cheap to add (a mini-app wrapping the component); do it when
   the next tmux app is touched.
@@ -174,7 +174,7 @@ inline cursor-up clamp. Deliberately left for later:
   setter kept it, so an app that computes `row = term_h - rows` on a screen
   too short for its own frame gets inline placement instead of an absolute
   row (mudlark guards `row >= 1` by hand). It is documented in the header;
-  the fix is to deprecate the setter (`BOBA_DEPRECATED`) in favour of
+  the fix is to deprecate the setter (`NACRE_DEPRECATED`) in favour of
   `set_geometry()` with an explicit `place`, or to reject `row == 0`
   outright.
 - **`FIXED` with no `width` does no clipping and no wrapping.** A zero width

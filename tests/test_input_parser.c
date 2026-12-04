@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/input_parser.h>
-#include <boba/msg.h>
+#include <nacre/input_parser.h>
+#include <nacre/msg.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -370,7 +370,7 @@ static void test_kitty_lock_modifiers_do_not_eat_the_modifiers(void)
     assert(m.data.key.rune == 'a');
     assert(m.data.key.mods == TUI_MOD_NONE);
 
-    /* Super, hyper and meta fold into the one extra flag boba has. */
+    /* Super, hyper and meta fold into the one extra flag nacre has. */
     m = parse_one("\033[97;9u"); /* super */
     assert(m.data.key.mods == TUI_MOD_META);
     m = parse_one("\033[97;17u"); /* hyper */
@@ -412,7 +412,7 @@ static void test_kitty_functional_keys_are_not_text(void)
     assert(parse_none("\033[57441;2u"));
     assert(parse_none("\033[57442;5u"));
     assert(parse_none("\033[57444;9u"));
-    /* A lock key and a key past F12 (no key code in boba to report). */
+    /* A lock key and a key past F12 (no key code in nacre to report). */
     assert(parse_none("\033[57358u"));
     assert(parse_none("\033[57376u"));
     /* A modifier key RELEASE (flag 2 + flag 8) is no more text. */

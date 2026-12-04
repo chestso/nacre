@@ -18,8 +18,8 @@
  * alt-screen mode) exactly as it positions any other row painter.
  */
 
-#ifndef BOBA_STATUSLINE_H
-#define BOBA_STATUSLINE_H
+#ifndef NACRE_STATUSLINE_H
+#define NACRE_STATUSLINE_H
 
 #include "../component.h"
 #include "../dynamic_buffer.h"
@@ -162,4 +162,4 @@ void tui_statusline_view(const TuiStatusLine *sl, DynamicBuffer *out);
 /* Update slot. */
 TuiUpdateResult tui_statusline_update(TuiStatusLine *sl, TuiMsg msg);
 
-#endif /* BOBA_STATUSLINE_H */
+#endif /* NACRE_STATUSLINE_H */

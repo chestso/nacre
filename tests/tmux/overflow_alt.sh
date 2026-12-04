@@ -17,7 +17,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_overflow_alt_$$
+SESSION=nacre_overflow_alt_$$
 BIN="$TMUX_BIN_DIR/tmux_textinput_overflow"
 LINES=40
 

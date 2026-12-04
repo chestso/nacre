@@ -1,8 +1,8 @@
-dnl configure.ac - Autoconf configuration for boba
+dnl configure.ac - Autoconf configuration for nacre
 dnl Process this file with autoconf to produce a configure script.
 
 AC_PREREQ([2.69])
-AC_INIT([boba],
+AC_INIT([nacre],
         m4_esyscmd_s([cat version 2>/dev/null || echo "0.0.0-unknown"]),
         [thomasc1971@hotmail.com])
 AC_CONFIG_SRCDIR([src/msg.c])
@@ -19,19 +19,19 @@ dnl Recompute the version at configure time so a rebuild after new commits
 dnl picks up the current version without needing to re-run autoreconf. Falls
 dnl back to PACKAGE_VERSION (set at autoreconf time via m4_esyscmd_s above)
 dnl for tarball builds where build-aux/git-version.sh has nothing to read.
-BOBA_VERSION=`"$srcdir/build-aux/git-version.sh" "$srcdir" 2>/dev/null`
-AS_IF([test -z "$BOBA_VERSION"],
-      [BOBA_VERSION="$PACKAGE_VERSION"])
-AC_SUBST([BOBA_VERSION])
-AC_MSG_NOTICE([boba version: $BOBA_VERSION])
+NACRE_VERSION=`"$srcdir/build-aux/git-version.sh" "$srcdir" 2>/dev/null`
+AS_IF([test -z "$NACRE_VERSION"],
+      [NACRE_VERSION="$PACKAGE_VERSION"])
+AC_SUBST([NACRE_VERSION])
+AC_MSG_NOTICE([nacre version: $NACRE_VERSION])
 
 dnl Derive the automake VERSION (and thus the dist tarball name and the
 dnl PACKAGE_VERSION/VERSION macros in config.h) from the version recomputed
 dnl above, not the one baked into configure by autoreconf.  Without this,
 dnl `make dist` after a tag still names the tarball with the autoreconf-time
 dnl version, so shipping a new release requires re-running autogen.sh.
-PACKAGE_VERSION="$BOBA_VERSION"
-VERSION="$BOBA_VERSION"
+PACKAGE_VERSION="$NACRE_VERSION"
+VERSION="$NACRE_VERSION"
 
 dnl Detect target platform
 case "$host_os" in
@@ -100,7 +100,7 @@ case "$host_os" in
 esac
 AC_SUBST([SOCKET_LIBS])
 
-AC_DEFINE_UNQUOTED([BOBA_VERSION], ["$BOBA_VERSION"], [Version string])
+AC_DEFINE_UNQUOTED([NACRE_VERSION], ["$NACRE_VERSION"], [Version string])
 
 dnl Output files
 AC_CONFIG_FILES([
@@ -108,7 +108,7 @@ AC_CONFIG_FILES([
     src/Makefile
     include/Makefile
     tests/Makefile
-    boba.pc
+    nacre.pc
 ])
 
 AC_OUTPUT

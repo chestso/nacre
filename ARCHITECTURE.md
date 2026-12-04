@@ -1,6 +1,6 @@
 # Architecture
 
-How boba works internally. Build, testing and convention detail lives in
+How nacre works internally. Build, testing and convention detail lives in
 `CONTRIBUTING.md`.
 
 ## Elm Architecture (Model-View-Update)
@@ -14,22 +14,22 @@ state → output bytes.
 
 | Type             | File                            | Role                                                            |
 | ---------------- | ------------------------------- | --------------------------------------------------------------- |
-| `TuiMsg`         | `include/boba/msg.h`            | Tagged union (enum + union) for events                          |
-| `TuiCmd`         | `include/boba/cmd.h`            | Tagged union for side effects                                   |
-| `TuiComponent`   | `include/boba/component.h`      | Virtual function table: init/update/view/free                   |
-| `TuiView`        | `include/boba/component.h`      | Per-frame output: content buffer + terminal-mode flags + cursor |
-| `TuiRuntime`     | `include/boba/runtime.h`        | Event loop, terminal management, state reconciliation           |
-| `TuiStyle`       | `include/boba/style.h`          | Value-typed style record                                        |
-| `DynamicBuffer`  | `include/boba/dynamic_buffer.h` | Auto-growing byte buffer used for rendering                     |
-| `TuiInputParser` | `include/boba/input_parser.h`   | Parses raw terminal bytes into TuiMsg structs                   |
+| `TuiMsg`         | `include/nacre/msg.h`            | Tagged union (enum + union) for events                          |
+| `TuiCmd`         | `include/nacre/cmd.h`            | Tagged union for side effects                                   |
+| `TuiComponent`   | `include/nacre/component.h`      | Virtual function table: init/update/view/free                   |
+| `TuiView`        | `include/nacre/component.h`      | Per-frame output: content buffer + terminal-mode flags + cursor |
+| `TuiRuntime`     | `include/nacre/runtime.h`        | Event loop, terminal management, state reconciliation           |
+| `TuiStyle`       | `include/nacre/style.h`          | Value-typed style record                                        |
+| `DynamicBuffer`  | `include/nacre/dynamic_buffer.h` | Auto-growing byte buffer used for rendering                     |
+| `TuiInputParser` | `include/nacre/input_parser.h`   | Parses raw terminal bytes into TuiMsg structs                   |
 
 `tui.h` is the umbrella header that includes all of the above. Include
-`<boba/tui.h>` to get the full public API in one shot.
+`<nacre/tui.h>` to get the full public API in one shot.
 
 ## Components
 
 Each component lives in `src/components/` with a public header in
-`include/boba/components/`. Components expose:
+`include/nacre/components/`. Components expose:
 
 - Direct API: `tui_<name>_create()`, `tui_<name>_free()`,
   `tui_<name>_update()`, `tui_<name>_view()` — for standalone or embedded use.
@@ -140,7 +140,7 @@ implemented in the parent's `update()`.
 
 ## TuiRuntimeConfig callbacks
 
-Subscriptions in boba are config-struct callbacks set once at startup, not
+Subscriptions in nacre are config-struct callbacks set once at startup, not
 re-evaluated per update (terminal event sources are static):
 
 | Callback              | Purpose                                             |
@@ -173,7 +173,7 @@ cursor positioning glitches at region boundaries, and the host terminal
 controls scrollback behavior. Software scrolling gives the viewport full
 ownership of every pixel it draws.
 
-## Streaming transcript (`include/boba/stream.h`, `src/stream.c`)
+## Streaming transcript (`include/nacre/stream.h`, `src/stream.c`)
 
 The inline transcript protocol generalised: deltas stream in, the
 app's **classifier callback** says what each line means (continue /
@@ -222,12 +222,12 @@ shipped (fixed 2026-10-19):**
 
 Two boundaries are load-bearing and must not be collapsed:
 
-- **Boba owns the terminal; the app owns the meaning.** Boba must never
+- **Nacre owns the terminal; the app owns the meaning.** Nacre must never
   learn markdown. It ships only a blank-line default classifier;
   markdown, log, or diff grammars live in the app. If a change makes
-  boba parse a specific content format, that is the wrong change.
-- **The app describes content; boba materializes bytes.** Renderers
-  write through an opaque `TuiRowSink`; boba owns the presentation
+  nacre parse a specific content format, that is the wrong change.
+- **The app describes content; nacre materializes bytes.** Renderers
+  write through an opaque `TuiRowSink`; nacre owns the presentation
   buffer and every framing byte (row terminators, EL, CRLF
   normalization, cursor placement, capability sequences). Committed
   bytes carry NO width break — the terminal owns soft-wrapping and
@@ -236,7 +236,7 @@ Two boundaries are load-bearing and must not be collapsed:
   escape hatch on this seam — an app with a buffer handle can emit a
   bare `\n` or a stray cursor move, which is the exact bug class the
   atomic transcript seam exists to prevent. If an app needs raw bytes,
-  the feature belongs in boba.
+  the feature belongs in nacre.
 
 **Carriage return** — `tui_msg_stream_text(id, text, len, reading)` takes a
 `TuiStreamReading` (msg.h) because the reading belongs to the PRODUCER of the
@@ -381,7 +381,7 @@ list. So the GRID rule's VS16 (widen) is right for the terminals that
 render emoji presentation and one cell WIDE for xterm — a cell spare,
 never a wrap: measuring wider than the terminal draws leaves the row a
 column short, and measuring narrower overflows the line. The grid rule
-is the safe direction for a terminal boba cannot identify, and xterm is
+is the safe direction for a terminal nacre cannot identify, and xterm is
 the one measured terminal where it costs a cell.
 
 `tui_width_model_detect()` (`terminal_profile.h`) is the resolver, and it
@@ -406,7 +406,7 @@ overrides detection (the escape hatch for a terminal that overrides its own
 TERM — kitty with `TERM=xterm-256color` measures with the grid rule, a cell
 off rather than a wrapped row). The model is pinned while a runtime is
 live, so no code may change it after the first byte. `KITTY` implements
-kitty's selector and cluster rules with boba's Unicode 18 tables, plus
+kitty's selector and cluster rules with nacre's Unicode 18 tables, plus
 kitty's two-cell regional-indicator, emoji-modifier and
 `Emoji_Modifier_Base` bases. Kitty 0.50 embeds Unicode 17 and its own
 base-width table, so a few bare bases (the new Unicode 18 emoji, some
@@ -427,7 +427,7 @@ codepoints and its cursor column in bytes). `tui_utf8_cp_index` /
 only; the codepoint-count helper they used to sit beside had no caller
 left after that fix and was deleted.
 
-`AMBIGUOUS` (UAX #11 class A) is vendored but unused: boba has no
+`AMBIGUOUS` (UAX #11 class A) is vendored but unused: nacre has no
 per-terminal ambiguous-width setting, so those codepoints stay one cell.
 The cluster buffer is capped at `TU_CLUSTER_MAX` codepoints; further
 joiners fold into the current cluster rather than overflowing.
@@ -490,7 +490,7 @@ echoing OSC 52, image passthrough) is dropped rather than accumulated; the
 runtime's capability probe is the sole consumer — it decodes them into the
 `TuiTerminalProfile` (see below).
 
-## Terminal capability probe (`include/boba/terminal_profile.h`)
+## Terminal capability probe (`include/nacre/terminal_profile.h`)
 
 Declaring `TuiView.probe_terminal = 1` asks the runtime to probe the
 terminal once: kitty graphics query + `CSI ? u` (keyboard flags) + DA1 +
@@ -513,7 +513,7 @@ both are unit-tested without a terminal or a pty.
 ## Project Structure
 
 ```
-include/boba/          Public headers (installed)
+include/nacre/          Public headers (installed)
   components/          Component headers (textinput, viewport, list_popup,
                        statusline)
   tui.h                Umbrella header — includes everything

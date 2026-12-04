@@ -1,10 +1,10 @@
 /* textinput.c - Multi-line text input component implementation */
 
-#include <boba/ansi_sequences.h>
-#include <boba/cmd.h>
-#include <boba/components/textinput.h>
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/cmd.h>
+#include <nacre/components/textinput.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -214,7 +214,7 @@ static int is_word_char(const TuiTextInput *input, char c)
  * that may carry their own SGR, so they go through
  * tui_utf8_display_width_ansi — the same call viewport.c and list_popup.c
  * make on rendered text. Chrome above the input (a status row) is not
- * this component's: it belongs to the boba statusline component, which
+ * this component's: it belongs to the nacre statusline component, which
  * measures and lays out its own row. */
 
 /* Byte offset of the end of the longest prefix of text[0..len) that fits in
@@ -1670,7 +1670,7 @@ void tui_textinput_free(TuiTextInput *input)
 /* --- Windows / macOS editing keys ------------------------------------
  *
  * The platform never decides a binding: a Mac user over ssh to a Linux
- * box must still get Mac keys, so an app asks for what it wants and boba
+ * box must still get Mac keys, so an app asks for what it wants and nacre
  * accepts both encodings at once. Modifiers decide; where they collide
  * with a readline/emacs binding, the readline binding wins (it is
  * handled by the switch below, which the resolver leaves alone).

@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/components/list_popup.h>
-#include <boba/dynamic_buffer.h>
+#include <nacre/components/list_popup.h>
+#include <nacre/dynamic_buffer.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

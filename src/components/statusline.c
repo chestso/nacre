@@ -22,17 +22,17 @@
  *   right-packed group is really right-packed even when the row carries
  *   no fill.
  *
- * Widths are DISPLAY COLUMNS, measured with boba's own grapheme walk
+ * Widths are DISPLAY COLUMNS, measured with nacre's own grapheme walk
  * (tui_next_cluster / tui_utf8_display_width_n) — the same measurement the
  * renderer paints with, so the row's right edge is exactly w.
  *
  * The layout runs in the setters (eager), so view() is a pure emit.
  */
 
-#include <boba/ansi_sequences.h>
-#include <boba/components/statusline.h>
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/components/statusline.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -124,7 +124,7 @@ static void row_fill(TuiStatusLine *sl, const char *unit, size_t unit_len,
 /* How much of a segment's text survives a fit into `cols` columns: the
  * byte count of the longest grapheme-cluster prefix that fits in `cols - 1`
  * columns (one column is reserved for the `…`), and that prefix's width.
- * `cols` must be >= 1. The fit itself is boba's one width-aware walk
+ * `cols` must be >= 1. The fit itself is nacre's one width-aware walk
  * (text.h). */
 static size_t cluster_prefix(const char *text, size_t tlen, int cols,
                              int *out_cols)
@@ -509,7 +509,7 @@ int tui_statusline_get_height(const TuiStatusLine *sl)
     return (!sl || sl->n_segs == 0) ? 0 : 1;
 }
 
-/* Emit one piece: styled through boba's inline style path, or as bare
+/* Emit one piece: styled through nacre's inline style path, or as bare
  * bytes when the style asks for nothing. */
 static void emit_piece(const TuiStatusLine *sl, size_t i, DynamicBuffer *out)
 {

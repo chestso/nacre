@@ -1,6 +1,6 @@
 /* unicode.c - UTF-8 and Unicode utility functions */
 
-#include <boba/unicode.h>
+#include <nacre/unicode.h>
 
 #include <stdbool.h>
 #include <string.h>
@@ -283,7 +283,7 @@ static int kitty_cluster_width(const uint32_t *cps, uint32_t len)
 {
     int width = tui_codepoint_width(cps[0]);
     /* kitty's wcwidth is two cells for a regional indicator, an emoji
-     * modifier, and every Emoji_Modifier_Base; boba's UAX #11/ZERO
+     * modifier, and every Emoji_Modifier_Base; nacre's UAX #11/ZERO
      * tables classify some of them as one and zero. As a continuation
      * they add no width either way. */
     if (tu_is_regional_indicator(cps[0]) || tu_is_emoji_modifier(cps[0]) ||

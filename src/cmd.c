@@ -1,6 +1,6 @@
-/* cmd.c - Command implementation for boba TUI library */
+/* cmd.c - Command implementation for nacre TUI library */
 
-#include <boba/cmd.h>
+#include <nacre/cmd.h>
 #include <stdlib.h>
 #include <string.h>
 

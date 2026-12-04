@@ -50,8 +50,8 @@
  * degradation — the profile is an optimization, not a requirement.
  */
 
-#ifndef BOBA_TERMINAL_PROFILE_H
-#define BOBA_TERMINAL_PROFILE_H
+#ifndef NACRE_TERMINAL_PROFILE_H
+#define NACRE_TERMINAL_PROFILE_H
 
 #include <stddef.h>
 
@@ -196,4 +196,4 @@ TuiWidthModel tui_width_model_detect(const char *term, const char *tmux,
 /* tui_width_model_detect() over the process environment. */
 TuiWidthModel tui_width_model_detect_env(void);
 
-#endif /* BOBA_TERMINAL_PROFILE_H */
+#endif /* NACRE_TERMINAL_PROFILE_H */

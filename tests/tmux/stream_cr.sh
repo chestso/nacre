@@ -2,7 +2,7 @@
 # tests/tmux/stream_cr.sh - a carriage return replaces the open row, on a
 # real terminal.
 #
-# The unit tests assert the bytes boba writes; this asserts what a
+# The unit tests assert the bytes nacre writes; this asserts what a
 # terminal emulator DRAWS from them (tmux capture-pane), because the
 # rewind is cursor arithmetic (up N rows, clear, rewrite) and the only
 # honest check of cursor arithmetic is the screen it produces. The
@@ -13,7 +13,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_stream_cr_$$
+SESSION=nacre_stream_cr_$$
 BIN="$TMUX_BIN_DIR/tmux_stream_cr"
 
 trap 'tmux_kill "$SESSION"' EXIT

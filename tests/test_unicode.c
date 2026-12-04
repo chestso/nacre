@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <boba/unicode.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -280,7 +280,7 @@ static void test_width_model_difference_set(void)
     assert(uts_narrowed == 158);
     /* ... and 1203 are Wide ∩ Emoji. */
     assert(kitty_narrowed == 1203);
-    /* The five emoji modifiers are zero-width in boba and two in kitty. */
+    /* The five emoji modifiers are zero-width in nacre and two in kitty. */
     assert(kitty_modifier_bases == 5);
 }
 

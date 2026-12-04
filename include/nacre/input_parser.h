@@ -1,11 +1,11 @@
-/* input_parser.h - Terminal input parsing for boba TUI library
+/* input_parser.h - Terminal input parsing for nacre TUI library
  *
  * Parses raw terminal input bytes into TuiMsg structures.
  * Handles ANSI escape sequences, UTF-8, and control characters.
  */
 
-#ifndef BOBA_INPUT_PARSER_H
-#define BOBA_INPUT_PARSER_H
+#ifndef NACRE_INPUT_PARSER_H
+#define NACRE_INPUT_PARSER_H
 
 #include "msg.h"
 #include <stddef.h>
@@ -85,4 +85,4 @@ void tui_input_parser_release_reply(TuiInputParser *parser);
 int tui_input_parser_next_reply(TuiInputParser *parser, char **text,
                                 size_t *len);
 
-#endif /* BOBA_INPUT_PARSER_H */
+#endif /* NACRE_INPUT_PARSER_H */

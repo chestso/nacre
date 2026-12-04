@@ -11,7 +11,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_width_$$
+SESSION=nacre_width_$$
 BIN="$TMUX_BIN_DIR/width_probe"
 
 trap 'tmux_kill "$SESSION"' EXIT

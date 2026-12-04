@@ -12,10 +12,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/components/statusline.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
-#include <boba/unicode.h>
+#include <nacre/components/statusline.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

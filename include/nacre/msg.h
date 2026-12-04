@@ -1,11 +1,11 @@
-/* msg.h - Message types for boba TUI library
+/* msg.h - Message types for nacre TUI library
  *
  * Messages represent events in the Elm Architecture. The Update function
  * receives messages and produces new state plus optional commands.
  */
 
-#ifndef BOBA_MSG_H
-#define BOBA_MSG_H
+#ifndef NACRE_MSG_H
+#define NACRE_MSG_H
 
 #include <stdint.h>
 
@@ -292,4 +292,4 @@ int tui_msg_is_char(TuiMsg msg, uint32_t rune);
 /* Check if message has specific modifier */
 int tui_msg_has_mod(TuiMsg msg, int mod);
 
-#endif /* BOBA_MSG_H */
+#endif /* NACRE_MSG_H */

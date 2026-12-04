@@ -1,24 +1,24 @@
-# include/Makefile.am - Install boba public headers
+# include/Makefile.am - Install nacre public headers
 
-bobadir = $(includedir)/boba
-boba_HEADERS = \
-    boba/tui.h \
-    boba/msg.h \
-    boba/cmd.h \
-    boba/component.h \
-    boba/input_parser.h \
-    boba/runtime.h \
-    boba/dynamic_buffer.h \
-    boba/ansi_sequences.h \
-    boba/text.h \
-    boba/unicode.h \
-    boba/style.h \
-    boba/stream.h \
-    boba/terminal_profile.h
+nacredir = $(includedir)/nacre
+nacre_HEADERS = \
+    nacre/tui.h \
+    nacre/msg.h \
+    nacre/cmd.h \
+    nacre/component.h \
+    nacre/input_parser.h \
+    nacre/runtime.h \
+    nacre/dynamic_buffer.h \
+    nacre/ansi_sequences.h \
+    nacre/text.h \
+    nacre/unicode.h \
+    nacre/style.h \
+    nacre/stream.h \
+    nacre/terminal_profile.h
 
-boba_componentsdir = $(includedir)/boba/components
-boba_components_HEADERS = \
-    boba/components/statusline.h \
-    boba/components/textinput.h \
-    boba/components/viewport.h \
-    boba/components/list_popup.h
+nacre_componentsdir = $(includedir)/nacre/components
+nacre_components_HEADERS = \
+    nacre/components/statusline.h \
+    nacre/components/textinput.h \
+    nacre/components/viewport.h \
+    nacre/components/list_popup.h

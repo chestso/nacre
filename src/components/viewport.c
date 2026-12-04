@@ -8,11 +8,11 @@
  * - Supports wrap mode (long lines wrap) and clip mode (truncate at width)
  */
 
-#include <boba/ansi_sequences.h>
-#include <boba/cmd.h>
-#include <boba/components/viewport.h>
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/cmd.h>
+#include <nacre/components/viewport.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>

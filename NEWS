@@ -1,4 +1,4 @@
-boba NEWS
+nacre NEWS
 =========
 
 Unreleased
@@ -22,7 +22,7 @@ unicode: kitty's width model is its own, not UTS #51
     - TERM=xterm-kitty and the KITTY_WINDOW_ID fallback install KITTY.
     - Kitty's two-cell Emoji_Modifier_Base, regional indicators and emoji
       modifiers, and its Thai/Lao SARA AM widening are included. Other
-      base widths come from boba's Unicode 18 tables; kitty 0.50 embeds
+      base widths come from nacre's Unicode 18 tables; kitty 0.50 embeds
       Unicode 17, so a few bare bases differ.
 
 runtime: raw mode is entered by start(), not by the event loop
@@ -119,7 +119,7 @@ input: a lone Esc reaches the app on legacy terminals
 
 stream: one reading argument replaces the `_ex` twins
 
-  boba is pre-alpha and does not carry compatibility shims, so the pair
+  nacre is pre-alpha and does not carry compatibility shims, so the pair
   added in 0.10.0 is folded into the functions that carry it:
 
     - tui_msg_stream_text() takes a TuiStreamReading (msg.h) instead of
@@ -155,7 +155,7 @@ stream: the commit path validates UTF-8 and owns the attribute state
   never swallowing the byte that broke it. Where the caller cut its
   bytes cannot change what reaches the terminal.
 
-  Attribute state. boba passed SGR through verbatim and never reset
+  Attribute state. nacre passed SGR through verbatim and never reset
   between writes, so a colour the app left open bled into the app's own
   live region — the transcript bytes and the frame repaint leave in the
   same write. The CR replace kept a replaced frame's SGR by scanning the
@@ -225,7 +225,7 @@ textinput: content larger than the terminal, and resize
   screen (alt-screen or inline) once it knows the terminal size, keeps the
   cursor inside the window, and reacts to terminal resizes.
 
-  This is an INTERFACE RESET, not an additive change. boba is pre-alpha and
+  This is an INTERFACE RESET, not an additive change. nacre is pre-alpha and
   the old surface had accumulated six overlapping size/placement setters, a
   `terminal_row == 0` sentinel doing two jobs, and a public struct whose
   dead fields (`height`, `scroll_offset`) had never been read.

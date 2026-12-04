@@ -1,11 +1,11 @@
-# tests/Makefile.am - Build and run boba unit tests
+# tests/Makefile.am - Build and run nacre unit tests
 
 UNIT_TESTS = test_ansi test_statusline test_textinput test_textinput_overflow test_viewport test_runtime test_focus test_clipboard test_input_parser test_style test_list_popup test_stream test_terminal_profile test_unicode test_text
 
 check_PROGRAMS = $(UNIT_TESTS)
 
 AM_CPPFLAGS = -I$(top_srcdir)/include -I$(top_srcdir)/src
-LDADD = $(top_builddir)/src/libboba.a $(SOCKET_LIBS)
+LDADD = $(top_builddir)/src/libnacre.a $(SOCKET_LIBS)
 
 # The unit tests assert() their expectations, so they must be built with
 # assertions enabled whatever the build mode. A release-shaped tree (the
@@ -17,14 +17,14 @@ override CFLAGS += -UNDEBUG
 
 # Per-test runtime cap (house rule: a unit test is ms-fast, so a hang is
 # a bug, not a condition to wait out). The watchdog wraps every test:
-# BOBA_TEST_TIMEOUT seconds (default 10), then a stack snapshot into the
+# NACRE_TEST_TIMEOUT seconds (default 10), then a stack snapshot into the
 # .log and a core-dumping kill, so a hung test FAILS loudly, naming
 # itself, instead of stalling the workflow until the job's own timeout
 # cancels it with nothing to read (the 2026-09-22 MSYS2 run: the Windows
 # job sat in `make check` past its 20-minute cap and the live log was not
 # fetchable, so which test hung was unknowable). The START/END pairs in
 # test-progress.log - uploaded as a CI artifact - answer that even when
-# no debugger is installed. BOBA_TEST_TIMEOUT=0 turns the cap off for
+# no debugger is installed. NACRE_TEST_TIMEOUT=0 turns the cap off for
 # interactive debugging.
 #
 # LOG_COMPILER is what the parallel harness uses for the suffix-less unit
@@ -74,7 +74,7 @@ TEST_EXTENSIONS = .sh
 # The tmux e2e scripts run under the same watchdog, with a longer cap:
 # each one starts a tmux server and a TUI app. $(SHELL) is automake's
 # default for `.sh` tests and the wrapper keeps that shape.
-SH_LOG_COMPILER = env BOBA_TEST_TIMEOUT=30 $(SHELL) \
+SH_LOG_COMPILER = env NACRE_TEST_TIMEOUT=30 $(SHELL) \
 	$(top_srcdir)/scripts/test-watchdog.sh
 
 AM_TESTS_ENVIRONMENT = \

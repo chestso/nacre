@@ -1,7 +1,7 @@
-/* input_parser.c - Terminal input parsing for boba TUI library */
+/* input_parser.c - Terminal input parsing for nacre TUI library */
 
-#include <boba/input_parser.h>
-#include <boba/unicode.h>
+#include <nacre/input_parser.h>
+#include <nacre/unicode.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -526,7 +526,7 @@ static TuiMsg parse_csi_sequence(TuiInputParser *parser,
         else if (is_functional_key_codepoint(param1) && text_len == 0)
             /* A FUNCTIONAL key that produced no text — the modifier
              * keys themselves, the lock keys, F13 and up — is not text,
-             * and boba has no code for it: dropping it is what keeps a
+             * and nacre has no code for it: dropping it is what keeps a
              * Shift press (reported by the report-all flag) out of the
              * input. A functional key that DID produce text keeps it: a
              * keypad digit with Num Lock on is a PUA key code whose

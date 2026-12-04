@@ -28,11 +28,11 @@
 #include <windows.h>
 #endif
 
-#include <boba/cmd.h>
-#include <boba/component.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
-#include <boba/runtime.h>
+#include <nacre/cmd.h>
+#include <nacre/component.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
+#include <nacre/runtime.h>
 
 #ifdef _WIN32
 #define DEVNULL "NUL"
@@ -2321,7 +2321,7 @@ static void test_socket_read_interest_with_pending_data(void)
  * TuiView / flush tests
  * ======================================================================== */
 
-#include <boba/ansi_sequences.h>
+#include <nacre/ansi_sequences.h>
 
 /* Component whose view() returns a configurable TuiView. */
 static TuiView s_view_to_return = { 0 };
@@ -4010,7 +4010,7 @@ static void test_paint_delivery_through_a_pipe(void)
 #endif
 }
 
-/* A screen-buffer swap (1049h/l) restores a visibility boba never set, so
+/* A screen-buffer swap (1049h/l) restores a visibility nacre never set, so
  * the tracked state is forgotten and the next frame re-establishes it with
  * an explicit byte. */
 static void test_flush_cursor_alt_swap_reestablishes(void)

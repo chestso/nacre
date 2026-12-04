@@ -1,5 +1,5 @@
 /* terminal_profile.c - terminal capability probe (see
- * include/boba/terminal_profile.h).
+ * include/nacre/terminal_profile.h).
  *
  * Two halves, deliberately kept apart:
  *
@@ -14,7 +14,7 @@
  * No regex (project principle): every reply is a character-level scan.
  */
 
-#include <boba/terminal_profile.h>
+#include <nacre/terminal_profile.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +68,7 @@ size_t tui_term_probe_query(char *buf, size_t cap)
 /* ------------------------------------------------------------------ */
 
 /* ASCII case-insensitive compare (strcasecmp is POSIX, _stricmp is
- * MSVC — neither is portable C, and boba's Windows build is MSVC
+ * MSVC — neither is portable C, and nacre's Windows build is MSVC
  * clean). */
 static int ci_equal(const char *a, const char *b)
 {

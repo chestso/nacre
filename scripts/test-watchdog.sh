@@ -3,7 +3,7 @@
 #
 # Wired in as automake's LOG_COMPILER (the suffix-less unit binaries) and
 # SH_LOG_COMPILER (the tmux e2e scripts): every test runs with a
-# background watchdog. If it exceeds BOBA_TEST_TIMEOUT seconds (default
+# background watchdog. If it exceeds NACRE_TEST_TIMEOUT seconds (default
 # 10 - a unit test is ms-fast; a hang is a bug, not a condition to wait
 # out), the watchdog:
 #
@@ -27,19 +27,19 @@
 # 20-minute cap and the live log was not fetchable, so which test hung
 # was unknowable).
 #
-# A START/END pair with UTC timestamps also lands in BOBA_TEST_PROGRESS
+# A START/END pair with UTC timestamps also lands in NACRE_TEST_PROGRESS
 # (default test-progress.log, the tests build dir) - which test hung and
 # for how long is answerable from CI artifacts even when the stack
 # snapshot comes up empty. The workflows upload that file.
 #
 # The nonzero wait status (128+signal) makes test-driver report FAIL for
 # a killed test. Passes through transparently otherwise.
-# BOBA_TEST_TIMEOUT=0 disables the cap for interactive debugging.
+# NACRE_TEST_TIMEOUT=0 disables the cap for interactive debugging.
 #
 # Never a polling loop in the app sense: this is test harness only.
 
-secs=${BOBA_TEST_TIMEOUT:-10}
-progress=${BOBA_TEST_PROGRESS:-test-progress.log}
+secs=${NACRE_TEST_TIMEOUT:-10}
+progress=${NACRE_TEST_PROGRESS:-test-progress.log}
 
 now() { date -u +%H:%M:%S; }
 

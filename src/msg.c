@@ -1,6 +1,6 @@
-/* msg.c - Message implementation for boba TUI library */
+/* msg.c - Message implementation for nacre TUI library */
 
-#include <boba/msg.h>
+#include <nacre/msg.h>
 #include <stdlib.h>
 #include <string.h>
 

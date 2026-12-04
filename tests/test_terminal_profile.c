@@ -13,10 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/dynamic_buffer.h>
-#include <boba/input_parser.h>
-#include <boba/runtime.h>
-#include <boba/terminal_profile.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/input_parser.h>
+#include <nacre/runtime.h>
+#include <nacre/terminal_profile.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

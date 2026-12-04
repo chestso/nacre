@@ -15,8 +15,8 @@
  * boundaries (viewport's selection reversal) without a second walk.
  */
 
-#ifndef BOBA_TEXT_H
-#define BOBA_TEXT_H
+#ifndef NACRE_TEXT_H
+#define NACRE_TEXT_H
 
 #include "dynamic_buffer.h"
 
@@ -61,4 +61,4 @@ TuiTextFit tui_text_emit(DynamicBuffer *out, const char *text, size_t len,
                          int cols, int at_least_one,
                          TuiTextClusterFn on_cluster, void *user);
 
-#endif /* BOBA_TEXT_H */
+#endif /* NACRE_TEXT_H */

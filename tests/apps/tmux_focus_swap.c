@@ -14,13 +14,13 @@
  * No quit key — the driving test tears down with `tmux kill-session`.
  */
 
-#include <boba/cmd.h>
-#include <boba/component.h>
-#include <boba/components/textinput.h>
-#include <boba/components/viewport.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
-#include <boba/runtime.h>
+#include <nacre/cmd.h>
+#include <nacre/component.h>
+#include <nacre/components/textinput.h>
+#include <nacre/components/viewport.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
+#include <nacre/runtime.h>
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/* base64.c - Internal base64 encoder for boba.
+/* base64.c - Internal base64 encoder for nacre.
  *
  * Standard RFC 4648 base64 (alphabet A-Z a-z 0-9 + /), with '=' padding. */
 
@@ -7,7 +7,7 @@
 static const char b64_alphabet[64] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-size_t boba_base64_encode(const unsigned char *in, size_t in_len,
+size_t nacre_base64_encode(const unsigned char *in, size_t in_len,
                           char *out, size_t out_size)
 {
     if (!out)
@@ -15,7 +15,7 @@ size_t boba_base64_encode(const unsigned char *in, size_t in_len,
     if (!in && in_len > 0)
         return 0;
 
-    size_t needed = BOBA_BASE64_ENCODED_LEN(in_len);
+    size_t needed = NACRE_BASE64_ENCODED_LEN(in_len);
     if (out_size < needed)
         return 0;
 

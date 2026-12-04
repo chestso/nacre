@@ -1,4 +1,4 @@
-/* component.h - Component interface for boba TUI library
+/* component.h - Component interface for nacre TUI library
  *
  * Components follow the Elm Architecture pattern:
  * - init: Create initial model state
@@ -7,8 +7,8 @@
  * - free: Cleanup resources
  */
 
-#ifndef BOBA_COMPONENT_H
-#define BOBA_COMPONENT_H
+#ifndef NACRE_COMPONENT_H
+#define NACRE_COMPONENT_H
 
 #include "cmd.h"
 #include "dynamic_buffer.h"
@@ -18,9 +18,9 @@
  * GCC/Clang; expands to nothing under other compilers. The argument
  * is a short message naming the recommended replacement. */
 #if defined(__GNUC__) || defined(__clang__)
-#define BOBA_DEPRECATED(msg) __attribute__((deprecated(msg)))
+#define NACRE_DEPRECATED(msg) __attribute__((deprecated(msg)))
 #else
-#define BOBA_DEPRECATED(msg)
+#define NACRE_DEPRECATED(msg)
 #endif
 
 /* Forward declaration for model base type */
@@ -214,4 +214,4 @@ static inline TuiInitResult tui_init_result_none(TuiModel *model)
     return result;
 }
 
-#endif /* BOBA_COMPONENT_H */
+#endif /* NACRE_COMPONENT_H */

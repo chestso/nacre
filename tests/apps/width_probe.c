@@ -6,16 +6,16 @@
  * multiplexer, where the model must be the grid regardless of the
  * terminal outside: tmux owns the columns.
  *
- * The widths are boba's own measurement, so the pane line is a readable
+ * The widths are nacre's own measurement, so the pane line is a readable
  * trace of what the runtime would lay out; the terminal's rendering of
  * it is verified by eye.
  */
 
-#include <boba/component.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
-#include <boba/runtime.h>
-#include <boba/unicode.h>
+#include <nacre/component.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
+#include <nacre/runtime.h>
+#include <nacre/unicode.h>
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/* textinput.h - Multi-line text input component for boba
+/* textinput.h - Multi-line text input component for nacre
  *
  * A text input widget supporting:
  * - Single and multi-line input
@@ -47,8 +47,8 @@
  * "the input runs off the bottom" as a missing resize, not a layout bug.
  */
 
-#ifndef BOBA_TEXTINPUT_H
-#define BOBA_TEXTINPUT_H
+#ifndef NACRE_TEXTINPUT_H
+#define NACRE_TEXTINPUT_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -99,7 +99,7 @@ struct TuiTextInput; /* forward: the callback below takes the model */
  *   - Cmd+C with no selection copies nothing; the "no mark => whole
  *     input" fallback belongs to M-w alone.
  *   - Ctrl+A is line start unless the app asks for select-all (see
- *     tui_textinput_set_ctrl_a_select_all) — boba never inspects the
+ *     tui_textinput_set_ctrl_a_select_all) — nacre never inspects the
  *     platform to pick a binding.
  *
  * See tui_textinput_set_clipboard_hook(). */
@@ -528,10 +528,10 @@ void tui_textinput_set_clipboard_cmd(TuiTextInput *input, int enable);
 
 /* Ctrl+A: move to the start of the line (the readline/emacs binding, the
  * default) or select the whole input (the Windows editing convention).
- * boba does not infer this from the platform — an app that wants Windows
+ * nacre does not infer this from the platform — an app that wants Windows
  * behaviour asks for it, so a terminal session over ssh behaves like the
  * app it is, not like the kernel underneath. Default 0. Cmd+A selects all
  * regardless. */
 void tui_textinput_set_ctrl_a_select_all(TuiTextInput *input, int enable);
 
-#endif /* BOBA_TEXTINPUT_H */
+#endif /* NACRE_TEXTINPUT_H */

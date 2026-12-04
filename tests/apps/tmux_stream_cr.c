@@ -13,12 +13,12 @@
  * No quit key; the test tears down with `tmux kill-session`.
  */
 
-#include <boba/cmd.h>
-#include <boba/component.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
-#include <boba/runtime.h>
-#include <boba/stream.h>
+#include <nacre/cmd.h>
+#include <nacre/component.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
+#include <nacre/runtime.h>
+#include <nacre/stream.h>
 
 #include <stdio.h>
 #include <stdlib.h>

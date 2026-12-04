@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/ansi_sequences.h>
+#include <nacre/ansi_sequences.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

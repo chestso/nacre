@@ -3,8 +3,8 @@ exec_prefix=@exec_prefix@
 libdir=@libdir@
 includedir=@includedir@
 
-Name: boba
+Name: nacre
 Description: Terminal UI library using the Elm Architecture
-Version: @BOBA_VERSION@
+Version: @NACRE_VERSION@
 Cflags: -I${includedir}
-Libs: -L${libdir} -lboba @SOCKET_LIBS@
+Libs: -L${libdir} -lnacre @SOCKET_LIBS@

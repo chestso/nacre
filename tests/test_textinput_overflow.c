@@ -17,11 +17,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/ansi_sequences.h>
-#include <boba/cmd.h>
-#include <boba/components/textinput.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/cmd.h>
+#include <nacre/components/textinput.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
 
 #include "fit.h"
 

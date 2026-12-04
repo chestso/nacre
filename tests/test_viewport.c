@@ -5,10 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/cmd.h>
-#include <boba/components/viewport.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
+#include <nacre/cmd.h>
+#include <nacre/components/viewport.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
 
 /* Tests deliberately exercise tui_viewport_set_focused to verify focus
  * behavior; the message-driven path is covered separately. */

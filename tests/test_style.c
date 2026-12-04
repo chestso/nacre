@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/style.h>
-#include <boba/unicode.h>
+#include <nacre/style.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

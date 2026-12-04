@@ -1,10 +1,10 @@
-# boba
+# nacre
 
-**Homepage:** <https://chest.so/boba/>
+**Homepage:** <https://chest.so/nacre/>
 
 A C library for building terminal user interfaces with the
 [Elm Architecture](https://guide.elm-lang.org/architecture/)
-(Model-View-Update), translated into idiomatic C. boba ships the whole stack
+(Model-View-Update), translated into idiomatic C. nacre ships the whole stack
 in one package: a runtime, a style/layout system, and a component collection.
 
 The API is declarative by design: `view()` returns a `TuiView` that declares
@@ -13,16 +13,21 @@ reporting, bracketed paste, and window title each frame, and the runtime
 reconciles against tracked terminal state. Focus is message-driven
 (`TUI_MSG_FOCUS` / `TUI_MSG_BLUR`) and a value-typed `TuiStyle` covers
 colors, text attributes, padding/margin, alignment, and borders. A handful of
-legacy imperative setters remain marked `BOBA_DEPRECATED` with their
+legacy imperative setters remain marked `NACRE_DEPRECATED` with their
 declarative replacements documented inline.
 
-## Why "boba"?
+## Why "nacre"?
 
-Boba are the tapioca pearls in bubble tea.
+Nacre is mother-of-pearl: the iridescent material a shell builds up one thin
+layer at a time, and the stuff pearls are made of. It fits a library that
+composes a display layer by layer, and it joins the chest-and-treasure naming
+family (chest, coffer, mudlark). The project was formerly called **boba**,
+after the tapioca pearls in bubble tea — the pearl moved from the teacup to
+the treasure chest.
 
-## What boba Provides
+## What nacre Provides
 
-boba has three parts:
+nacre has three parts:
 
 **Runtime** (`TuiRuntime`) — The event loop that:
 
@@ -45,7 +50,7 @@ alignment, and borders. Composable without mutation.
 
 ## Philosophy
 
-boba implements the [Elm Architecture](https://guide.elm-lang.org/architecture/),
+nacre implements the [Elm Architecture](https://guide.elm-lang.org/architecture/),
 a pattern for building interactive programs that emerged from the Elm programming
 language. The architecture consists of three parts:
 
@@ -73,7 +78,7 @@ This unidirectional flow makes programs predictable and easy to reason about.
 
 ## Adapting for C
 
-Since C lacks garbage collection, sum types, and method chaining, boba
+Since C lacks garbage collection, sum types, and method chaining, nacre
 makes pragmatic choices:
 
 - **Mutable models** — Update modifies the model in place rather than returning a copy
@@ -195,7 +200,7 @@ if (wakeup_fd >= 0 && FD_ISSET(wakeup_fd, &read_fds)) {
 ## Example
 
 ```c
-#include <boba/tui.h>
+#include <nacre/tui.h>
 
 int main(void) {
     /* Initialize component */
@@ -522,7 +527,7 @@ return tui_update_result(tui_cmd_clipboard_copy(text, len));
 
 ## Styles
 
-`TuiStyle` is boba's value-typed style record
+`TuiStyle` is nacre's value-typed style record
 covering colors, text attributes, padding/margin, alignment, and borders.
 Setters take and return a `TuiStyle` so styles compose without mutation:
 
@@ -550,7 +555,7 @@ For single horizontal-line dividers — the
 decorative line above or below another component rather than a full
 4-sided box — use `tui_border_render_horizontal()`. It tiles the chosen
 edge across the requested width, applies a `TuiStyle` inline, and
-optionally embeds a title at left/center/right alignment (boba's
+optionally embeds a title at left/center/right alignment (nacre's
 small extension over the plain edge, which has no built-in
 title-in-border API):
 
@@ -569,7 +574,7 @@ how user code is expected to style its own components.
 
 ## Component Composition
 
-boba follows a single-model composition pattern:
+nacre follows a single-model composition pattern:
 the runtime manages ONE model, and composition happens inside that model.
 
 ### Embedding Child Components
@@ -689,12 +694,12 @@ if (msg.type == TUI_MSG_KEY_PRESS && msg.data.key.key == TUI_KEY_TAB) {
 
 The parser produces Shift+Tab as `{TUI_KEY_TAB, mods: TUI_MOD_SHIFT}` (xterm `CSI Z` and the kitty keyboard protocol), and Ctrl+Space as `{rune: ' ', mods: TUI_MOD_CTRL}`.
 
-## How boba Adapts the Elm Architecture
+## How nacre Adapts the Elm Architecture
 
 ### Software Scrolling
 
 Terminals offer ANSI scroll regions (DECSTBM) for hardware-assisted scrolling, but
-boba's viewport redraws content with absolute cursor positioning instead. ANSI
+nacre's viewport redraws content with absolute cursor positioning instead. ANSI
 scroll regions behave inconsistently across
 terminal emulators — cursor positioning at region boundaries causes visual glitches,
 and the host terminal controls what happens in the scrollback buffer. Software
@@ -703,7 +708,7 @@ clipping, and scroll position are just arithmetic on an in-memory line buffer.
 
 ### Commands and TuiView
 
-In Elm, commands are opaque values the runtime interprets. boba splits
+In Elm, commands are opaque values the runtime interprets. nacre splits
 "things that happen" into two channels: discrete one-shot effects flow as
 `TuiCmd` values returned from `update()` (`TUI_CMD_QUIT`, `TUI_CMD_LINE_SUBMIT`,
 `TUI_CMD_CLIPBOARD_COPY`, etc.) and the runtime switches over the tag, while
@@ -719,10 +724,10 @@ arbitrary effects without the runtime needing to know about them in advance.
 
 Elm's `subscriptions : Model -> Sub Msg` lets a program declaratively describe
 ongoing event sources that change based on model state — subscribe to a WebSocket
-only when connected, start a timer only in a certain mode. boba covers the
+only when connected, start a timer only in a certain mode. nacre covers the
 same use cases through runtime config callbacks:
 
-| Elm subscription               | boba equivalent                                                  |
+| Elm subscription               | nacre equivalent                                                  |
 | ------------------------------ | ---------------------------------------------------------------- |
 | `Time.every 1000 Tick`         | `on_tick` + `get_tick_timeout_ms`                                |
 | Window resize                  | Automatic `TUI_MSG_WINDOW_SIZE` + `on_resize`                    |
@@ -864,7 +869,7 @@ make install        # install library + headers + pkg-config file
 
 Useful targets, all run from `build/`:
 
-- `make` — build `libboba.a`
+- `make` — build `libnacre.a`
 - `make check` — run the test suite (folds in tmux end-to-end tests when tmux is detected)
 - `make install` — install to `--prefix`
 - `make format` — clang-format on C sources, shfmt on shell, dprint on Markdown
@@ -872,11 +877,11 @@ Useful targets, all run from `build/`:
 
 Release build: omit `--enable-debug` and pass `CFLAGS="-O2 -DNDEBUG"` to `configure`.
 
-Output: `build/src/libboba.a` (static library). After `make install`, use
+Output: `build/src/libnacre.a` (static library). After `make install`, use
 pkg-config to get the correct flags:
 
 ```bash
-gcc -o myapp myapp.c $(pkg-config --cflags --libs boba)
+gcc -o myapp myapp.c $(pkg-config --cflags --libs nacre)
 ```
 
 ## Testing
@@ -889,7 +894,7 @@ cd build && make check
 
 ### Unit tests
 
-Fast, hermetic state-based tests under `tests/`. Each test binary links `libboba.a`, constructs a component directly, drives it with messages, and asserts on internal state.
+Fast, hermetic state-based tests under `tests/`. Each test binary links `libnacre.a`, constructs a component directly, drives it with messages, and asserts on internal state.
 
 ### Terminal end-to-end tests
 

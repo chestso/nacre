@@ -1,11 +1,11 @@
 # Contributing
 
-How to build, test and change boba. The library's design lives in
+How to build, test and change nacre. The library's design lives in
 `ARCHITECTURE.md`.
 
 ## Design policy
 
-**boba is pre-alpha, and it does not owe anyone backward compatibility.** A
+**nacre is pre-alpha, and it does not owe anyone backward compatibility.** A
 simpler design is preferred and SHOULD be chosen when it presents itself — even
 when that means changing or deleting an API that already shipped. A cleaner
 signature, a smaller struct, one obvious way to do a thing beats a shim that
@@ -14,7 +14,7 @@ flags field, or a union member) purely to preserve an existing signature, and
 don't route around a bad shape because "someone may call it". There is one
 consumer (nevermore) plus the in-tree tests, both of which get updated with the
 change. If a better shape costs a compile error somewhere downstream, that is
-the intended signal, not a reason to keep the worse shape. `BOBA_DEPRECATED`
+the intended signal, not a reason to keep the worse shape. `NACRE_DEPRECATED`
 (see Code Conventions) is for an API whose replacement is worth a warning, not
 an obligation to keep every old entry point alive.
 
@@ -25,7 +25,7 @@ The project uses GNU Autotools. From a clean checkout:
 ```sh
 ./autogen.sh        # bootstrap: regenerate version, then autoreconf -fi
 ./configure         # configure (see flags below)
-make                # build libboba.a
+make                # build libnacre.a
 make check          # run unit tests (+ tmux tests if tmux detected)
 make format         # clang-format + shfmt + dprint
 make bear           # regenerate compile_commands.json (requires bear; runs clean build)
@@ -55,13 +55,13 @@ clean debug build without sanitizers.
 The script re-execs into an MSYS2 UCRT64 shell and applies workarounds for
 MSYS2's `sh` and `ACLOCAL_PATH`.
 
-### Linking against boba after install
+### Linking against nacre after install
 
 ```sh
-gcc -o myapp myapp.c $(pkg-config --cflags --libs boba)
+gcc -o myapp myapp.c $(pkg-config --cflags --libs nacre)
 ```
 
-A `boba.pc` pkg-config file is generated and installed alongside the library.
+A `nacre.pc` pkg-config file is generated and installed alongside the library.
 
 ## Testing
 
@@ -78,7 +78,7 @@ A `boba.pc` pkg-config file is generated and installed alongside the library.
   built mini-apps. Helpers in `tests/tmux/lib.sh` (`tmux_start`, `tmux_send`,
   `tmux_capture`, `tmux_cursor`, `tmux_kill`, `tmux_wait_for`, `dump_pane`,
   `assert_pane_contains`, `assert_pane_lacks`, `assert_cursor_x_lt`).
-- Tests link against `src/libboba.a` (static library).
+- Tests link against `src/libnacre.a` (static library).
 - Tests that exercise deprecated APIs suppress warnings with
   `_Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")`.
 
@@ -112,7 +112,7 @@ pane).
 - Right-aligned pointers (`char *foo`, not `char* foo`).
 - `ColumnLimit: 0` (no line length limit).
 - `-Wall -Werror` is enforced via `AM_INIT_AUTOMAKE`.
-- Public headers go in `include/boba/`; implementations in `src/`.
+- Public headers go in `include/nacre/`; implementations in `src/`.
 - Internal headers (e.g., `src/base64.h`) are not installed and not part of
   the public API.
 - `.gitattributes` enforces LF line endings.
@@ -132,13 +132,13 @@ pane).
 Public headers include each other with relative quoted includes
 (`#include "msg.h"`, `#include "../component.h"`), so they resolve without
 relying on `-I` flags. Implementation files in `src/` use the installed prefix
-(`<boba/stream.h>`) — the same spelling an app consumer uses — and private
+(`<nacre/stream.h>`) — the same spelling an app consumer uses — and private
 internal headers (`src/stream_internal.h`, `src/base64.h`) use plain quoted
 includes and are never installed.
 
 ### Deprecated APIs
 
-`BOBA_DEPRECATED(msg)` macro (defined in `component.h`) marks legacy imperative
+`NACRE_DEPRECATED(msg)` macro (defined in `component.h`) marks legacy imperative
 APIs with a compiler warning naming the recommended replacement. When adding
 new declarative APIs, mark the old imperative setter deprecated. Current
 examples:

@@ -10,9 +10,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <boba/dynamic_buffer.h>
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

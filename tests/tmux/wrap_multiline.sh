@@ -12,7 +12,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_wrap_$$
+SESSION=nacre_wrap_$$
 BIN="$TMUX_BIN_DIR/tmux_textinput_wrap"
 
 trap 'tmux_kill "$SESSION"' EXIT

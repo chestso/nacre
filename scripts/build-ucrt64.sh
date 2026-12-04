@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-ucrt64.sh - build boba natively on Windows (MSYS2 UCRT64).
+# build-ucrt64.sh - build nacre natively on Windows (MSYS2 UCRT64).
 #
 # Applies the same MSYS2 workarounds as the other build-ucrt64.sh scripts
 # (sh shadow, ACLOCAL_PATH sanitization). Can be launched from any shell;
@@ -49,7 +49,7 @@ fi
 
 echo "==> MSYS2 UCRT64 shell (MSYSTEM=$MSYSTEM)"
 
-FIXSH_DIR="$(mktemp -d /tmp/boba-fixsh.XXXXXX)"
+FIXSH_DIR="$(mktemp -d /tmp/nacre-fixsh.XXXXXX)"
 cp /usr/bin/bash "$FIXSH_DIR/sh"
 export PATH="$FIXSH_DIR:$PATH"
 trap 'rm -rf "$FIXSH_DIR"' EXIT
@@ -98,4 +98,4 @@ if [ "$DO_INSTALL" -eq 1 ]; then
 	make -C build install
 fi
 
-echo "==> Build complete: build/src/libboba.a"
+echo "==> Build complete: build/src/libnacre.a"

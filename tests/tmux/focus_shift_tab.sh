@@ -11,7 +11,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_focus_$$
+SESSION=nacre_focus_$$
 BIN="$TMUX_BIN_DIR/tmux_focus_swap"
 
 trap 'tmux_kill "$SESSION"' EXIT

@@ -3,9 +3,9 @@
 #
 # coffer's gen_unicode_tables.py is the source of truth for the UAX #11
 # (East Asian Width), UAX #29 (grapheme cluster) and UTS #51 (emoji
-# properties and text-presentation) interval tables. boba vendors its
+# properties and text-presentation) interval tables. nacre vendors its
 # output as a data-only header so both projects measure text with one
-# Unicode version, without boba linking coffer.
+# Unicode version, without nacre linking coffer.
 #
 # Point COFFER at a coffer checkout (default: ../coffer):
 #   COFFER=~/src/coffer scripts/sync-unicode-tables.sh
@@ -18,7 +18,7 @@
 # SHA-256 + the generator's own SHA-256 + the command line). A stale
 # vendored copy shows up as a version/sha mismatch there. This script
 # only rewrites the banner's "Regenerate:" line to name itself - the
-# entry point a boba reader should use. Rerun, then commit the diff.
+# entry point a nacre reader should use. Rerun, then commit the diff.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

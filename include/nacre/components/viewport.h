@@ -104,7 +104,7 @@ size_t tui_viewport_line_count(const TuiViewport *vp);
 /* Set focus state directly. Apps usually drive this via TUI_MSG_FOCUS /
  * TUI_MSG_BLUR through the component update path; this is a convenience for
  * apps that manage focus without going through messages. */
-BOBA_DEPRECATED(
+NACRE_DEPRECATED(
     "send tui_msg_focus() / tui_msg_blur() through the viewport's update path")
 void tui_viewport_set_focused(TuiViewport *vp, int focused);
 

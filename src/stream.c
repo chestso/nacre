@@ -1,4 +1,4 @@
-/* stream.c - streaming transcript component (see include/boba/stream.h)
+/* stream.c - streaming transcript component (see include/nacre/stream.h)
  *
  * Internal model, per stream:
  *
@@ -29,9 +29,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/ansi_sequences.h>
-#include <boba/stream.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/stream.h>
+#include <nacre/unicode.h>
 
 #include "ansi_scan.h"
 #include "base64.h"
@@ -74,7 +74,7 @@ typedef struct TuiStream
     int has_block;
     size_t block_off, block_len;
     TuiBlockKind block_kind;
-    int block_image_id; /* IMAGE: the unit's id (boba counter) */
+    int block_image_id; /* IMAGE: the unit's id (nacre counter) */
 
     /* kind of the current line-mode block */
     TuiBlockKind cur_kind;
@@ -200,7 +200,7 @@ struct TuiTranscript
     /* SGR attribute state — the styling the stream has left in effect.
      *
      * A terminal keeps attributes across a row break, so a colour left open
-     * bleeds into the next thing written — and boba repaints the live
+     * bleeds into the next thing written — and nacre repaints the live
      * region in the SAME write as the transcript bytes, so it bled into the
      * app's own frame. The transcript scans every SGR already, so it owns
      * the state:
@@ -322,7 +322,7 @@ static size_t staging_body_end(const DynamicBuffer *b)
 /* SGR attribute state                                                 */
 /* ------------------------------------------------------------------ */
 
-/* The set is a byte log, not a parsed struct: boba passes SGR verbatim and
+/* The set is a byte log, not a parsed struct: nacre passes SGR verbatim and
  * never interprets one, and replaying the log from a default terminal
  * reproduces the attributes exactly. A stream that changes attributes on
  * every glyph without ever resetting could grow it without bound, so it is
@@ -1073,7 +1073,7 @@ void tui_image_spec_init(TuiImageSpec *spec, TuiImageTransport transport,
  * not letterbox), so a payload smaller than that cell box is upscaled.
  * The app must therefore hand a payload already AT the box's pixel size
  * (c*cell_w × r*cell_h, the source fit-width with a transparent sliver —
- * the chafa rule); boba transmits what it is given and never resamples.
+ * the chafa rule); nacre transmits what it is given and never resamples.
  * s/v = the payload's pixels: kitty reads the size from the PNG
  * and ignores them, but they must be PRESENT — a receiver may require
  * the full transmission key set on the first chunk even for f=100
@@ -1105,8 +1105,8 @@ static void image_write_kitty(TuiRowSink *s, const TuiImageSpec *spec)
         if (take > IMG_KITTY_CHUNK_RAW)
             take = IMG_KITTY_CHUNK_RAW;
         dynamic_buffer_append(s->buf, head, (size_t)hl);
-        char b64[BOBA_BASE64_ENCODED_LEN(IMG_KITTY_CHUNK_RAW)];
-        size_t enc = boba_base64_encode(spec->data + off, take, b64,
+        char b64[NACRE_BASE64_ENCODED_LEN(IMG_KITTY_CHUNK_RAW)];
+        size_t enc = nacre_base64_encode(spec->data + off, take, b64,
                                         sizeof(b64));
         if (enc)
             dynamic_buffer_append(s->buf, b64, enc);
@@ -1144,9 +1144,9 @@ static void image_write_iterm2(TuiRowSink *s, const TuiImageSpec *spec)
         size_t take = spec->data_len - off;
         if (take > IMG_KITTY_CHUNK_RAW)
             take = IMG_KITTY_CHUNK_RAW; /* just an encoding batch size */
-        char b64[BOBA_BASE64_ENCODED_LEN(IMG_KITTY_CHUNK_RAW)];
+        char b64[NACRE_BASE64_ENCODED_LEN(IMG_KITTY_CHUNK_RAW)];
         size_t enc =
-            boba_base64_encode(spec->data + off, take, b64, sizeof(b64));
+            nacre_base64_encode(spec->data + off, take, b64, sizeof(b64));
         if (enc)
             dynamic_buffer_append(s->buf, b64, enc);
         off += take;
@@ -1219,7 +1219,7 @@ typedef struct
  *               trailing `-`: the sixel cursor stays on the last band.
  *
  * The terminal derives the row count from the emitted bands and lands
- * the text cursor BELOW the image, so boba closes the row without a
+ * the text cursor BELOW the image, so nacre closes the row without a
  * terminator (see tui_row_image) — one would leave a blank line under
  * the picture. */
 static void image_write_sixel(TuiRowSink *s, const TuiImageSpec *spec)
@@ -1365,7 +1365,7 @@ void tui_row_image(TuiRowSink *s, const TuiImageSpec *spec)
     }
     s->open = 1;
     /* The row reservation. kitty (C=1) leaves the cursor where it was,
-     * so boba emits every reserved row. sixel and iTerm2 do not: the
+     * so nacre emits every reserved row. sixel and iTerm2 do not: the
      * terminal lands the cursor BELOW the image, so the row closes
      * without a break — a terminator would leave a blank line under
      * the picture. */
@@ -2401,7 +2401,7 @@ static int live_plan(const TuiTranscript *tc, DynamicBuffer *out, int width,
                     sink_row_break(&sink);
             }
         } else {
-            /* boba-owned plain rows: lookahead line + partial tail.
+            /* nacre-owned plain rows: lookahead line + partial tail.
              * The stream's app-declared attr (if any) wraps the run;
              * the reset is D9's closed-row case when the run wrapped
              * at an exact multiple of the width. */

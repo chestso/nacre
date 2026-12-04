@@ -1,6 +1,6 @@
 /* Dynamic buffer implementation */
 
-#include <boba/dynamic_buffer.h>
+#include <nacre/dynamic_buffer.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

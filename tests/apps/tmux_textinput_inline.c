@@ -9,10 +9,10 @@
  * `tmux kill-session`.
  */
 
-#include <boba/component.h>
-#include <boba/components/textinput.h>
-#include <boba/msg.h>
-#include <boba/runtime.h>
+#include <nacre/component.h>
+#include <nacre/components/textinput.h>
+#include <nacre/msg.h>
+#include <nacre/runtime.h>
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/* list_popup.h - Popup list selector component for boba
+/* list_popup.h - Popup list selector component for nacre
  *
  * A scrollable, keyboard-navigable popup list designed for tab completion
  * in inline REPLs. Renders below the textinput with a rounded border,
@@ -9,8 +9,8 @@
  * does not process TuiMsg or emit TuiCmd on its own.
  */
 
-#ifndef BOBA_LIST_POPUP_H
-#define BOBA_LIST_POPUP_H
+#ifndef NACRE_LIST_POPUP_H
+#define NACRE_LIST_POPUP_H
 
 #include "../component.h"
 #include "../dynamic_buffer.h"
@@ -202,4 +202,4 @@ void tui_list_popup_view(const TuiListPopup *popup, DynamicBuffer *out);
 /* Component interface for generic use */
 const TuiComponent *tui_list_popup_component(void);
 
-#endif /* BOBA_LIST_POPUP_H */
+#endif /* NACRE_LIST_POPUP_H */

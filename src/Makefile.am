@@ -1,8 +1,8 @@
-# src/Makefile.am - Build boba static library
+# src/Makefile.am - Build nacre static library
 
-lib_LIBRARIES = libboba.a
+lib_LIBRARIES = libnacre.a
 
-libboba_a_SOURCES = \
+libnacre_a_SOURCES = \
     msg.c \
     cmd.c \
     input_parser.c \
@@ -29,6 +29,6 @@ libboba_a_SOURCES = \
     components/viewport.c \
     components/list_popup.c
 
-libboba_a_CPPFLAGS = \
+libnacre_a_CPPFLAGS = \
     -I$(top_srcdir)/include \
     -I$(top_srcdir)/src

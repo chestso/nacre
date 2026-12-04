@@ -14,7 +14,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_wrap_inline_$$
+SESSION=nacre_wrap_inline_$$
 BIN="$TMUX_BIN_DIR/tmux_textinput_inline"
 
 trap 'tmux_kill "$SESSION"' EXIT

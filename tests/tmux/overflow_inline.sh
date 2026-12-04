@@ -18,7 +18,7 @@ set -eu
 THIS_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$THIS_DIR/lib.sh"
 
-SESSION=boba_overflow_inline_$$
+SESSION=nacre_overflow_inline_$$
 BIN="$TMUX_BIN_DIR/tmux_textinput_overflow"
 
 trap 'tmux_kill "$SESSION"' EXIT

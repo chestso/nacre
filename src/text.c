@@ -1,7 +1,7 @@
 /* text.c - the one width-aware fit/emit walk (see text.h). */
 
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 
 #include "ansi_scan.h"
 

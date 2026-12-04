@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout boba
+      - name: Checkout nacre
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -45,11 +45,11 @@ jobs:
         with:
           name: test-logs
           path: |
-            build/boba-*/_build/sub/tests/*.log
-            build/boba-*/_build/sub/tests/test-progress.log
-            build/boba-*/_build/sub/tests/core*
-            build/boba-*/_build/sub/config.log
-            build/boba-*/config.log
+            build/nacre-*/_build/sub/tests/*.log
+            build/nacre-*/_build/sub/tests/test-progress.log
+            build/nacre-*/_build/sub/tests/core*
+            build/nacre-*/_build/sub/config.log
+            build/nacre-*/config.log
             core*
           retention-days: 7
 
@@ -64,7 +64,7 @@ jobs:
         shell: msys2 {0}
 
     steps:
-      - name: Checkout boba
+      - name: Checkout nacre
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -108,7 +108,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout boba
+      - name: Checkout nacre
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -145,7 +145,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout boba
+      - name: Checkout nacre
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -168,6 +168,6 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
-          files: build/boba-*.tar.gz
+          files: build/nacre-*.tar.gz
           generate_release_notes: false
           fail_on_unmatched_files: true

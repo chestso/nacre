@@ -1,8 +1,8 @@
 /* runtime.c - Runtime and event loop implementation */
 
-#include <boba/ansi_sequences.h>
-#include <boba/runtime.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/runtime.h>
+#include <nacre/unicode.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -257,7 +257,7 @@ static long long runtime_now_ms(void)
 #endif
 }
 
-/* boba's own tick cadence for a consumer that installs on_tick with no
+/* nacre's own tick cadence for a consumer that installs on_tick with no
  * get_tick_timeout_ms: the 100 ms period is anchored at the last
  * dispatch, reported as the remaining ETA. (A constant ETA would be
  * pushed out by every wake: the loop re-asks it after each one.) */
@@ -719,7 +719,7 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
     runtime->output = runtime->config.output ? runtime->config.output : stdout;
 
     /* No frame has run, so the terminal's cursor visibility is unknown to
-     * boba; the first frame establishes it (runtime_reconcile_cursor). */
+     * nacre; the first frame establishes it (runtime_reconcile_cursor). */
     runtime->cur_cursor_visible = -1;
 
     runtime->running = 1;
@@ -1222,7 +1222,7 @@ void tui_runtime_clear_inline(TuiRuntime *runtime)
  *
  * Why atomic: with clear_inline + fwrite + a later flush as separate
  * steps, the bytes the app writes move the real cursor by an amount
- * boba does not track — the window between the write and the next
+ * nacre does not track — the window between the write and the next
  * flush is exactly where a second clear (another step, a tool
  * boundary) would erase from the wrong screen row and strand frame
  * rows in the scrollback. Doing erase + write + repaint inside one

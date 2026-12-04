@@ -1,7 +1,7 @@
-/* stream.h - streaming transcript component for boba
+/* stream.h - streaming transcript component for nacre
  *
  * A transcript is a set of named text streams (content, reasoning,
- * system) that the app feeds deltas into. boba turns the deltas into
+ * system) that the app feeds deltas into. nacre turns the deltas into
  * blocks and guarantees the one invariant that makes inline chat
  * transcripts correct:
  *
@@ -9,31 +9,31 @@
  *     longer change; everything provisional lives in a windowed,
  *     repaintable live region.
  *
- * Ownership boundary: boba owns the terminal, the app owns the
- * meaning. boba never parses markdown (or any other grammar). The
+ * Ownership boundary: nacre owns the terminal, the app owns the
+ * meaning. nacre never parses markdown (or any other grammar). The
  * app supplies, per stream:
  *
  *   - a classifier: one question per completed line — continues /
  *     blank / block-start (with kind) / reclassify-previous (with
- *     kind) / container-open / container-close. boba ships a
+ *     kind) / container-open / container-close. nacre ships a
  *     blank-line default (tui_classifier_default) correct for logs,
  *     diffs, and JSON lines.
  *   - renderers: render_block() for finalized emission units (line
  *     or block granularity), render_live() for provisional block
  *     content. Both write rows through an opaque TuiRowSink — the
  *     app cannot emit framing bytes, cursor movement, or raw
- *     buffer access. boba owns terminators, EL, CRLF
+ *     buffer access. nacre owns terminators, EL, CRLF
  *     normalization, capability sequences and cursor placement.
  *     IMAGE units arrive either from the classifier (model-authored
  *     standalone image lines) or explicitly via tui_msg_stream_image;
  *     both routes render through the same measure/render_image or
  *     render_block marker ladder.
  *   - an optional `live_attr` (TuiStreamSpec): the app owns the
- *     value, boba maps it to SGR and applies it around the live rows
- *     boba paints itself. This is the one exception to "the app owns
- *     styling": those rows already have boba as their writer, so
+ *     value, nacre maps it to SGR and applies it around the live rows
+ *     nacre paints itself. This is the one exception to "the app owns
+ *     styling": those rows already have nacre as their writer, so
  *     routing them through an app callback would mean the app
- *     re-implementing boba's wrap semantics on the hot live path.
+ *     re-implementing nacre's wrap semantics on the hot live path.
  *     Everything block-granular stays app-rendered, so the app still
  *     owns all real styling.
  *
@@ -61,18 +61,18 @@
  * is the one verdict besides BLOCK_START/RECLASSIFY_PREV that
  * honors out_kind.
  *
- * Committing: boba owns the commit path. Attach the transcript to
+ * Committing: nacre owns the commit path. Attach the transcript to
  * the runtime with tui_runtime_set_transcript(); the runtime runs
  * the commit pass at the top of tui_runtime_flush(), so all units
  * finalized within one update/drain coalesce into a single
  * tui_runtime_transcript_write — one erase/write/re-render with one
- * geometry baseline per batch. boba is the only caller of that
+ * geometry baseline per batch. nacre is the only caller of that
  * seam; chat applications never print to the scrollback themselves.
  *
  * Inline mode only: "commit to the scrollback" has no meaning in an
- * alt-screen layout; this component targets boba's inline frame.
+ * alt-screen layout; this component targets nacre's inline frame.
  *
- * Attribute state: boba scans every SGR and keeps the set the stream has
+ * Attribute state: nacre scans every SGR and keeps the set the stream has
  * left in effect. A committed write ENDS in the default state, because
  * the live region is repainted inside that same write and must not
  * inherit a colour the app left open; a write that CONTINUES an open row
@@ -90,8 +90,8 @@
  * into the batch. The gate is bounded by the probe's deadline.
  */
 
-#ifndef BOBA_STREAM_H
-#define BOBA_STREAM_H
+#ifndef NACRE_STREAM_H
+#define NACRE_STREAM_H
 
 #include <stddef.h>
 
@@ -137,7 +137,7 @@ typedef struct TuiBlock
     size_t off, len;         /* byte range into the stream's raw buffer */
     int n_cols;              /* TABLE: locked at delimiter              */
     unsigned char col_align; /* TABLE: 2 bits per column                */
-    int image_id;            /* IMAGE: boba-assigned, per-transcript
+    int image_id;            /* IMAGE: nacre-assigned, per-transcript
                               * counter, monotonic across clear
                               * (kitty i= ids must never be re-used:
                               * a re-used id REPLACES the image still
@@ -152,7 +152,7 @@ typedef struct TuiBlock
 /* Row sink                                                            */
 /* ------------------------------------------------------------------ */
 
-/* Opaque. boba owns the destination buffer and every framing byte.
+/* Opaque. nacre owns the destination buffer and every framing byte.
  * The handle is valid only for the duration of the callback and must
  * not be retained. The same sink type backs both the commit path and
  * the live path; the app cannot tell them apart (and must not try —
@@ -165,7 +165,7 @@ typedef struct TuiRowSink TuiRowSink;
  * truth, so a long logical line stays one run and the terminal owns
  * soft-wrapping (and reflow on resize). The LIVE FRAME destination
  * wraps explicitly at the terminal width (never terminal soft-wrap)
- * so boba's inline-frame row math stays exact — those bytes are
+ * so nacre's inline-frame row math stays exact — those bytes are
  * transient and re-rendered every flush. Control bytes other than \t
  * are not allowed; rows are ended with tui_row_end().
  *
@@ -177,7 +177,7 @@ typedef struct TuiRowSink TuiRowSink;
 void tui_row_text(TuiRowSink *s, const char *utf8, size_t len);
 
 /* Apply / reset an SGR attribute for subsequent text on this row.
- * boba maps TuiAttr to SGR byte sequences.
+ * nacre maps TuiAttr to SGR byte sequences.
  *
  * The colors are TuiColor, not raw components, so the CALLER owns the
  * tier decision: an ANSI16 color emits the palette slot (30+n / 90+n),
@@ -202,7 +202,7 @@ void tui_row_attr(TuiRowSink *s, TuiAttr a);
 void tui_row_attr_reset(TuiRowSink *s);
 
 /* Pad the current row with spaces up to display column `col` (0-based).
- * boba applies glyph widths, so wide-character alignment works without
+ * nacre applies glyph widths, so wide-character alignment works without
  * the app owning a second width table. No-op when already past. */
 void tui_row_pad_to(TuiRowSink *s, int display_col);
 
@@ -222,7 +222,7 @@ void tui_row_end(TuiRowSink *s);
  * every frame — the app renders a placeholder there instead; a debug
  * assert names the violation).
  * The transport bytes are appended raw, not through the escape
- * scanner: boba's own framing is never scanned. */
+ * scanner: nacre's own framing is never scanned. */
 typedef enum
 {
     TUI_IMAGE_KITTY,  /* kitty graphics APC, f=100 PNG payload     */
@@ -253,7 +253,7 @@ typedef struct TuiImageSpec
                                 * these must equal that cell box's pixels
                                 * (disp_cols*cell_w × disp_rows*cell_h):
                                 * the app fit-pads the source to the box
-                                * (the chafa rule); boba never resamples. */
+                                * (the chafa rule); nacre never resamples. */
     int disp_cols, disp_rows;  /* display size in cells             */
     int image_id;              /* kitty i=; from TuiBlock.image_id  */
 
@@ -303,9 +303,9 @@ typedef enum
  * is live — block-granular kinds included (a table's next row; an
  * IMAGE block's next line, if the app says so). So a kind whose text is
  * ONE line has to be ended from the classifier side: the app answers
- * BLOCK_START for a line the live kind cannot own, and boba finalizes
- * the unit there. boba cannot do it for the app — which line a kind can
- * own is grammar, and boba never parses any. The explicit
+ * BLOCK_START for a line the live kind cannot own, and nacre finalizes
+ * the unit there. nacre cannot do it for the app — which line a kind can
+ * own is grammar, and nacre never parses any. The explicit
  * tui_msg_stream_image route needs no such care: it resets `prev`, so
  * the next line classifies against a blank and an image unit is a
  * boundary by construction. */
@@ -314,7 +314,7 @@ typedef struct TuiClassifier
     void *state; /* app-owned */
 
     /* Returns the verdict for `line`. `prev` is the previous completed
-     * line's bytes (borrowed, boba-owned, NULL for the stream's first
+     * line's bytes (borrowed, nacre-owned, NULL for the stream's first
      * line). out_kind must be written for BLOCK_START,
      * RECLASSIFY_PREV and CONTAINER_OPEN; ignored otherwise. */
     TuiLineClass (*classify)(void *state, const char *line, size_t len,
@@ -325,7 +325,7 @@ typedef struct TuiClassifier
     void (*reset)(void *state);
 } TuiClassifier;
 
-/* boba's default: blank-line separated blocks, kind = paragraph.
+/* nacre's default: blank-line separated blocks, kind = paragraph.
  * Stateless; correct for logs, diffs, JSON lines. */
 const TuiClassifier *tui_classifier_default(void);
 
@@ -342,16 +342,16 @@ typedef struct TuiStreamSpec
 {
     const char *name; /* "content", "reasoning", "system" */
 
-    /* App-supplied attribute for boba-painted line-granular live
-     * rows (the one-line lookahead + partial tail). boba owns those
-     * rows, so boba applies the attr; the app owns the value (keep it
+    /* App-supplied attribute for nacre-painted line-granular live
+     * rows (the one-line lookahead + partial tail). nacre owns those
+     * rows, so nacre applies the attr; the app owns the value (keep it
      * alive for the transcript's lifetime — the spec borrows the
      * pointer). NULL = plain, the default. Block-granular LIVE
      * content goes through render_live instead and is app-rendered.
      *
-     * This is the one deliberate exception to "boba never styles":
-     * it is app data, like classifiers, applied by boba only because
-     * boba is the writer of those rows. Ignored for the system stream
+     * This is the one deliberate exception to "nacre never styles":
+     * it is app data, like classifiers, applied by nacre only because
+     * nacre is the writer of those rows. Ignored for the system stream
      * (byte-emitted; it has no live representation). */
     const TuiAttr *live_attr;
 } TuiStreamSpec;
@@ -411,7 +411,7 @@ TuiMsg tui_msg_stream_delta(int stream_id, const char *text, size_t len);
 /* Raw transcript entry, system stream only (stream_id < 0). One RAW
  * unit per call, finalized immediately: the escape hatch for tool
  * panels, command replies, error bodies. LF is normalized to CRLF by
- * boba, and escape bytes are scanned: SGR styling survives, framing
+ * nacre, and escape bytes are scanned: SGR styling survives, framing
  * (cursor movement, EL, OSC, APC/DCS) is dropped — no raw \r and no
  * app-controlled cursor bytes ever reach the scrollback.
  *
@@ -433,7 +433,7 @@ TuiMsg tui_msg_stream_delta(int stream_id, const char *text, size_t len);
  *   different messages). A CR on a row with nothing on it does nothing.
  *
  *   The replacement happens on the open row only — the row the stream is
- *   still writing, which is the one place boba may still change what is on
+ *   still writing, which is the one place nacre may still change what is on
  *   the screen. Rows already ended with a line break are never touched. It
  *   costs no latency and holds nothing back: every byte is committed in
  *   the flush that received it, and the next frame rewrites the row in the
@@ -444,7 +444,7 @@ TuiMsg tui_msg_stream_delta(int stream_id, const char *text, size_t len);
  *   frame never leaves the tail of a longer one behind. Programs that need
  *   the tail are rare; programs that rely on the row being cleared (`CR`
  *   then `ESC[K`, or padding) are the norm, and `ESC[K` itself is a
- *   framing sequence boba drops. SGR attributes in a replaced frame are
+ *   framing sequence nacre drops. SGR attributes in a replaced frame are
  *   kept (they are state, not content), so a colour set before the CR still
  *   applies to the frame after it.
  *
@@ -521,4 +521,4 @@ size_t tui_transcript_staged_bytes(const TuiTranscript *t);
  * profile's verdict (the defer queue). */
 int tui_transcript_commit_gated(const TuiTranscript *t);
 
-#endif /* BOBA_STREAM_H */
+#endif /* NACRE_STREAM_H */

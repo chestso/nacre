@@ -6,10 +6,10 @@
  * not change after the first byte is emitted.
  */
 
-#ifndef BOBA_WIDTH_INTERNAL_H
-#define BOBA_WIDTH_INTERNAL_H
+#ifndef NACRE_WIDTH_INTERNAL_H
+#define NACRE_WIDTH_INTERNAL_H
 
-#include <boba/unicode.h>
+#include <nacre/unicode.h>
 
 /* Install `model` and lock it. Returns 1 on success, 0 when the model
  * is not a measurement model or another lock is already held. */
@@ -19,4 +19,4 @@ int tui_width_model_pin(TuiWidthModel model);
  * restores the previous model with tui_width_model_set(). */
 void tui_width_model_unpin(void);
 
-#endif /* BOBA_WIDTH_INTERNAL_H */
+#endif /* NACRE_WIDTH_INTERNAL_H */

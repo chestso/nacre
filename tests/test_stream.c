@@ -4,7 +4,7 @@
  * drives the transcript as its component; flushes run the commit
  * pass. render_block marks its rows ("R|") so scrollback bytes are
  * distinguishable from frame bytes in the capture; line-mode live
- * content is boba-owned plain text and is asserted through
+ * content is nacre-owned plain text and is asserted through
  * tui_transcript_view().
  */
 
@@ -13,10 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/dynamic_buffer.h>
-#include <boba/runtime.h>
-#include <boba/stream.h>
-#include <boba/unicode.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/runtime.h>
+#include <nacre/stream.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -994,7 +994,7 @@ static void test_block_stream_id(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* live_attr: boba-painted provisional rows                            */
+/* live_attr: nacre-painted provisional rows                            */
 /* ------------------------------------------------------------------ */
 
 /* Line-granular probe: the same block text marked "R|" in the commit
@@ -1026,7 +1026,7 @@ static void test_live_attr_styles_provisional_rows(void)
     H *h = h_new_attr(streams, NULL, 2, live_attr_probe);
     assert(h);
 
-    /* reasoning: one delta, no newline -> boba-painted live row */
+    /* reasoning: one delta, no newline -> nacre-painted live row */
     h_send(h, tui_msg_stream_delta(1, "weighing options", 16));
     h_flush(h);
     const char *view = h_view(h);
@@ -1284,8 +1284,8 @@ static void test_sink_tabs_wide_pad_attrs(void)
  * four spellings: an ANSI16 color emits the palette SLOT (30+n for the
  * standard half, 90+n-8 for the bright one) and never a 24-bit
  * sequence, ANSI256 its 38;5;n form, RGB its 38;2;r;g;b, and NONE
- * nothing at all. This is what lets an app hand boba a 16-color
- * decision: boba never downsamples, because a downsample would be a
+ * nothing at all. This is what lets an app hand nacre a 16-color
+ * decision: nacre never downsamples, because a downsample would be a
  * guess at a palette the app already knows. */
 static void sink_probe_color_tiers(const TuiBlock *blk, const char *text,
                                    size_t len, int width, TuiRowSink *sink,
@@ -1492,7 +1492,7 @@ static void test_split_escape_sequence_passthrough(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* No bare LF in anything boba writes                                  */
+/* No bare LF in anything nacre writes                                  */
 /* ------------------------------------------------------------------ */
 
 static void test_no_bare_lf_anywhere(void)
@@ -1576,7 +1576,7 @@ static const TuiClassifier image_cls = {
 /* CONTINUES EXTENDS whatever is live — block-granular kinds included.
  * That is the other half of the verdict contract (stream.h), and it is
  * why a kind whose text is ONE line has to be ended from the classifier
- * side: boba obeys the app's verdict and never second-guesses the
+ * side: nacre obeys the app's verdict and never second-guesses the
  * grammar. Pinned here as the mechanism, on a classifier that answers
  * CONTINUES for the line after an image (the app's own verdicts are the
  * app's to track — a classifier that forgets is how an image block grew
@@ -2921,7 +2921,7 @@ static void test_sgr_write_ends_in_default_state(void)
     const char *out = h_read(h);
     assert(strstr(out, "\x1b[31mred\x1b[0m\r\n") != NULL);
 
-    /* a stream that resets itself needs no help from boba */
+    /* a stream that resets itself needs no help from nacre */
     size_t mark = strlen(out);
     TEXT_SEND(h, "\x1b[32mgreen\x1b[0m\n");
     h_flush(h);

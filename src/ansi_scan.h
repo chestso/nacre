@@ -20,8 +20,8 @@
  * whole sequence.
  */
 
-#ifndef BOBA_ANSI_SCAN_H
-#define BOBA_ANSI_SCAN_H
+#ifndef NACRE_ANSI_SCAN_H
+#define NACRE_ANSI_SCAN_H
 
 #include <stddef.h>
 
@@ -54,4 +54,4 @@ typedef enum TuiAnsiKind
  * `kind` may be NULL for a caller that only needs completion. */
 int tui_ansi_scan_feed(TuiAnsiScan *sc, unsigned char c, TuiAnsiKind *kind);
 
-#endif /* BOBA_ANSI_SCAN_H */
+#endif /* NACRE_ANSI_SCAN_H */

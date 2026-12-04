@@ -6,11 +6,11 @@
  * implements the partial-row hooks the transcript needs.
  */
 
-#ifndef BOBA_STREAM_INTERNAL_H
-#define BOBA_STREAM_INTERNAL_H
+#ifndef NACRE_STREAM_INTERNAL_H
+#define NACRE_STREAM_INTERNAL_H
 
-#include <boba/runtime.h>
-#include <boba/stream.h>
+#include <nacre/runtime.h>
+#include <nacre/stream.h>
 
 #include "ansi_scan.h"
 
@@ -41,4 +41,4 @@ void tui_runtime_transcript_orphan(TuiRuntime *rt);
 int tui_rowcols_advance(int col, const char *bytes, size_t len,
                         TuiAnsiScan *scan);
 
-#endif /* BOBA_STREAM_INTERNAL_H */
+#endif /* NACRE_STREAM_INTERNAL_H */

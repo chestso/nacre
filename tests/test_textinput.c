@@ -5,11 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <boba/ansi_sequences.h>
-#include <boba/cmd.h>
-#include <boba/components/textinput.h>
-#include <boba/dynamic_buffer.h>
-#include <boba/msg.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/cmd.h>
+#include <nacre/components/textinput.h>
+#include <nacre/dynamic_buffer.h>
+#include <nacre/msg.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -486,7 +486,7 @@ static void test_paste_empty_payload_is_a_noop(void)
  * O(n^2): 1600 wrapped lines took ~36 s on the developer box. The paste
  * path now normalises once and inserts in one call.
  *
- * The watchdog (BOBA_TEST_TIMEOUT, 10 s) is the performance guard: the
+ * The watchdog (NACRE_TEST_TIMEOUT, 10 s) is the performance guard: the
  * old path could not finish this payload inside it. The asserts are the
  * correctness guard a bulk insert needs anyway — a paste that lost,
  * reordered or re-encoded text would still be fast. */
@@ -2764,7 +2764,7 @@ static void test_soft_wrap_cursor_exact_wrap_boundary(void)
 /* ---------- no chrome row (the input is a text widget) ---------- */
 
 /* The input owns no chrome row: its height, its cursor and its paint are
- * the input's own. The status row that used to live here is the boba
+ * the input's own. The status row that used to live here is the nacre
  * statusline component's — a composing app paints it and adds its row to
  * the cursor row it declares. */
 static void test_no_chrome_row_in_geometry(void)

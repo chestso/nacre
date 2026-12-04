@@ -1,11 +1,11 @@
-# Makefile.am - Top-level automake file for boba
+# Makefile.am - Top-level automake file for nacre
 
 SUBDIRS = src include tests
 
 ACLOCAL_AMFLAGS = -I m4
 
 pkgconfigdir = $(libdir)/pkgconfig
-pkgconfig_DATA = boba.pc
+pkgconfig_DATA = nacre.pc
 
 EXTRA_DIST = \
     autogen.sh \
@@ -21,14 +21,14 @@ EXTRA_DIST = \
     COPYING \
     .clang-format
 
-# Keep the version file in sync with the current git state (or BOBA_VERSION
+# Keep the version file in sync with the current git state (or NACRE_VERSION
 # from configure).  The recipe always runs but only rewrites the file when
 # the version actually changes, so a subsequent autoreconf picks up the right
 # PACKAGE_VERSION without needing to run autogen.sh first.
 .PHONY: version_force
 version: version_force
 	@v=`"$(srcdir)/build-aux/git-version.sh" "$(srcdir)" 2>/dev/null`; \
-	test -n "$$v" || v="$(BOBA_VERSION)"; \
+	test -n "$$v" || v="$(NACRE_VERSION)"; \
 	test -n "$$v" || v="unknown"; \
 	if test "x$$v" != "x$$(cat "$(srcdir)/version" 2>/dev/null)" \
 	   && test -w "$(srcdir)"; then \
@@ -42,7 +42,7 @@ all-local: version
 # Stamp the version file in the dist tarball so tarball builds produce the
 # correct version without .git.
 dist-hook:
-	printf '%s' '$(BOBA_VERSION)' > "$(distdir)/version"
+	printf '%s' '$(NACRE_VERSION)' > "$(distdir)/version"
 
 # Format target — runs clang-format on C/C++, shfmt on shell, dprint on Markdown.
 .PHONY: format

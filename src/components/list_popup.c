@@ -11,10 +11,10 @@
  * set_filter call).
  */
 
-#include <boba/ansi_sequences.h>
-#include <boba/components/list_popup.h>
-#include <boba/text.h>
-#include <boba/unicode.h>
+#include <nacre/ansi_sequences.h>
+#include <nacre/components/list_popup.h>
+#include <nacre/text.h>
+#include <nacre/unicode.h>
 
 #include <stdio.h>
 #include <stdlib.h>

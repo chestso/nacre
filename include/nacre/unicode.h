@@ -1,11 +1,11 @@
 /* unicode.h - UTF-8 and Unicode utility functions
  *
  * Pure utility functions for UTF-8 encoding/decoding and Unicode
- * character width calculation. No boba type dependencies.
+ * character width calculation. No nacre type dependencies.
  */
 
-#ifndef BOBA_UNICODE_H
-#define BOBA_UNICODE_H
+#ifndef NACRE_UNICODE_H
+#define NACRE_UNICODE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -71,7 +71,7 @@ int tui_codepoint_width(uint32_t cp);
  * cell width alone, so a selector can attach to a component rather than
  * the cluster's first codepoint. This is kitty's rule, not UTS #51: the
  * Emoji property is broader than the standard's variation-sequence list.
- * Base widths follow boba's UAX #11 tables, with kitty's two-cell
+ * Base widths follow nacre's UAX #11 tables, with kitty's two-cell
  * regional-indicator, emoji-modifier and Emoji_Modifier_Base bases.
  *
  * TUI_WIDTH_MODEL_AUTO is only a configuration value. Measurement
@@ -134,4 +134,4 @@ size_t tui_utf8_display_width_ansi(const char *text, size_t len);
 size_t tui_utf8_display_width_ansi_model(const char *text, size_t len,
                                          TuiWidthModel model);
 
-#endif /* BOBA_UNICODE_H */
+#endif /* NACRE_UNICODE_H */
