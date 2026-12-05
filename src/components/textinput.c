@@ -2668,9 +2668,10 @@ static void erase_surplus(TuiTextInput *input, DynamicBuffer *out, int H,
  *
  *   AT_ROW  an absolute CSI <row>;1H, so the rows always land inside the
  *           screen no matter what the cursor did last frame
- *   INLINE  "\r" for the first row and "\r\n" for the rest, which is what
- *           the runtime counts to place the cursor; H rows must therefore
- *           always be <= the screen
+ *   INLINE  "\r\n" between rows (the runtime counts frame rows by '\n'
+ *           to place the cursor) and NOTHING before the first row: the
+ *           runtime's plan owns the frame's row-0 column return. H rows
+ *           must therefore always be <= the screen
  *
  * A focused input's cursor is kept inside [top, top + H) by
  * ensure_cursor_visible(), so the rows painted and the cursor reported by
@@ -2712,8 +2713,8 @@ void tui_textinput_view(const TuiTextInput *input, DynamicBuffer *out)
             snprintf(pos_buf, sizeof(pos_buf), CSI "%d;1H",
                      mutable_input->first_row + i);
             dynamic_buffer_append_str(out, pos_buf);
-        } else {
-            dynamic_buffer_append_str(out, i == 0 ? "\r" : "\r\n");
+        } else if (i > 0) {
+            dynamic_buffer_append_str(out, "\r\n");
         }
         dynamic_buffer_append_str(out, EL_TO_END);
 

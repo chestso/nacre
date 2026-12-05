@@ -4,6 +4,28 @@ nacre NEWS
 Unreleased
 ----------
 
+runtime: the inline frame's row-0 CR is the plan's, not the content's
+
+  An inline frame was column-correct only because every inline view
+  opened row 0 with its own \r (textinput, statusline) — an undocumented
+  contract the plan's cursor-up geometry silently relied on: the
+  geometry ends on the frame's top row at an unknown column (the
+  previous frame's cursor column, a cold start, a buffer swap), and a
+  third consumer writing an inline view would have been column-wrong
+  with no failing check. The plan now anchors the frame itself: a
+  TERM_CR step immediately precedes TERM_CONTENT, asserted as data
+  alongside the other ordering invariants. Inline content begins at
+  column 0 and must not open with its own CR; a view that still emits
+  a leading \r is an idempotent leftover, not a contract.
+
+  Two refinements ride along. An empty frame anchors nothing — it has
+  no bytes to land, the commit seam owns the screen in that state, and
+  a stray byte on its baseline row would be geometry for nothing. The
+  reflow-erase path's own trailing CR is deleted (WIPE_ROWS already
+  ends at column 0), folded into the anchor. textinput and statusline
+  dropped their own emissions, so every component frame is
+  byte-identical: the CR changed owner, not value.
+
 runtime: reconcile decides, the paint obeys
 
   A flush is now paint_begin → reconcile → plan → execute → paint_end.

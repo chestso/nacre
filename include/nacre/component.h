@@ -120,7 +120,14 @@ typedef enum
 typedef struct TuiView
 {
     /* Rendered content. The component writes bytes to this buffer; the
-     * runtime owns its lifetime and clears it before each view() call. */
+     * runtime owns its lifetime and clears it before each view() call.
+     *
+     * Inline frames: the runtime anchors row 0 — the plan emits the CR
+     * that returns to column 0 wherever its geometry left the cursor.
+     * Inline content therefore begins at column 0 and must not open
+     * with its own CR (a leading CR is an idempotent leftover, not a
+     * contract); interior row starts are the content's ("\r\n" between
+     * rows — the runtime counts frame rows by '\n'). */
     DynamicBuffer *layer;
 
     /* Terminal-mode declarations. */

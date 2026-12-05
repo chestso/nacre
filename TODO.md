@@ -72,26 +72,24 @@ Diagnosis and the residual work: a Windows pseudoconsole harness that logs
 `ReadFile` boundaries (nothing in CI can see the caret). The rationale is
 in the Paint section of `src/runtime.c`.
 
-## Reconciliation architecture (landed; one follow-up open)
+## Reconciliation architecture (landed)
 
 `tui_runtime_flush()` is `paint_begin → reconcile → plan → execute →
 paint_end`: the reconcile step decides the frame's meaning (commit pass,
 `view()`, capability probe), `tui_term_plan()` is a pure function of
 (tracked `TuiTermState`, frame) producing the terminal transitions plus
 the next state, and the executor serializes them mechanically. The
-ordering invariants (no hide/show pair, modes before content, show after
-placement) are asserted as data by `tests/test_reconcile.c`. See
-ARCHITECTURE.md § The frame.
+ordering invariants (no hide/show pair, modes before content, the row-0
+anchor CR before inline content, show after placement) are asserted as
+data by `tests/test_reconcile.c`. See ARCHITECTURE.md § The frame.
 
-Remaining sharp edge: **inline views own their first row's leading `\r`.**
-The plan's cursor-up lands the cursor at the PREVIOUS frame's cursor
-column, and a frame is column-correct only because every component's
-inline view begins row 0 with `\r` (textinput, statusline). The runtime
-should own that framing byte — prepend the CR itself (or place to
-column 0) and drop the per-component contract; the `TERM_CONTENT` step
-is where the change lands. Nobody but the in-tree components emits
-inline content today, so the fix is free until a third consumer writes
-an inline view.
+The runtime owns the inline frame's row-0 column return: `plan_inline()`
+pushes a `TERM_CR` immediately before `TERM_CONTENT` (a frame with no
+content bytes anchors nothing — the commit seam owns the screen in that
+state), and the components dropped their own leading `\r` (textinput,
+statusline). Inline content begins at column 0 and never opens its own
+row; a view that still emits a leading `\r` is an idempotent leftover,
+not a contract — the wording lives on `TuiView.layer`.
 
 ## Streaming transcript (step 3+)
 

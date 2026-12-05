@@ -44,15 +44,16 @@ static TuiSegment seg(const char *text, TuiSegmentAlign align, int priority,
     return s;
 }
 
-/* The row the component paints, i.e. the view output minus its "\r" + EL
- * lead. Caller frees. */
+/* The row the component paints, i.e. the view output minus its EL lead
+ * (the row-0 column return is the runtime's plan, not the component's).
+ * Caller frees. */
 static char *painted_row(const TuiStatusLine *sl)
 {
     DynamicBuffer *buf = dynamic_buffer_create(64);
     tui_statusline_view(sl, buf);
     const char *data = dynamic_buffer_data(buf);
     size_t len = dynamic_buffer_len(buf);
-    const char *lead = "\r\033[K";
+    const char *lead = "\033[K";
     size_t lead_len = strlen(lead);
     assert(len >= lead_len);
     assert(memcmp(data, lead, lead_len) == 0);
@@ -88,7 +89,7 @@ static void test_create_free_empty(void)
     /* No segments: the view paints only the row lead (an empty row). */
     DynamicBuffer *buf = dynamic_buffer_create(16);
     tui_statusline_view(sl, buf);
-    assert(strcmp(dynamic_buffer_data(buf), "\r\033[K") == 0);
+    assert(strcmp(dynamic_buffer_data(buf), "\033[K") == 0);
     dynamic_buffer_destroy(buf);
 
     tui_statusline_free(sl);
@@ -119,9 +120,10 @@ static void test_view_lead_and_no_trailing_newline(void)
     DynamicBuffer *buf = dynamic_buffer_create(32);
     tui_statusline_view(sl, buf);
     const char *data = dynamic_buffer_data(buf);
-    /* The lead is "\r" + EL (the runtime's row counting depends on the
-     * ABSENCE of a trailing newline, and on nothing else). */
-    assert(strncmp(data, "\r\033[K", 4) == 0);
+    /* The lead is EL only (the row-0 column return is the runtime's
+     * plan, not the component's; the runtime's row counting depends on
+     * the ABSENCE of a trailing newline, and on nothing else). */
+    assert(strncmp(data, "\033[K", 3) == 0);
     assert(strchr(data, '\n') == NULL);
     dynamic_buffer_destroy(buf);
 

@@ -154,9 +154,10 @@ void tui_statusline_set_segments(TuiStatusLine *sl, const TuiSegment *segs,
 /* Rows the row occupies: 0 (no segments) or 1. */
 int tui_statusline_get_height(const TuiStatusLine *sl);
 
-/* Paint the row where the cursor is: "\r" + EL + the laid-out row, no
- * trailing newline. The caller owns the position (and the separator after
- * it); `sl` is not modified. */
+/* Paint the row where the cursor is: EL + the laid-out row — no leading
+ * CR (the runtime's inline plan owns the frame's row-0 column return) and
+ * no trailing newline. The caller owns the position (and the separator
+ * after it); `sl` is not modified. */
 void tui_statusline_view(const TuiStatusLine *sl, DynamicBuffer *out);
 
 /* Update slot. */

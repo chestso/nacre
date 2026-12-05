@@ -541,9 +541,10 @@ void tui_statusline_view(const TuiStatusLine *sl, DynamicBuffer *out)
     if (!sl || !out)
         return;
     /* The row a frame paints where the cursor is: clear it, then the
-     * laid-out bytes. No trailing newline — the composer owns the frame's
-     * separators (see the header). */
-    dynamic_buffer_append_str(out, "\r");
+     * laid-out bytes. The runtime's inline plan owns the frame's row-0
+     * column return — a composed row starts at the preceding
+     * separator's column 0 — and no trailing newline: the composer owns
+     * the frame's separators (see the header). */
     dynamic_buffer_append_str(out, EL_TO_END);
     for (size_t i = 0; i < sl->n_pieces; i++)
         emit_piece(sl, i, out);

@@ -2414,9 +2414,11 @@ static void test_shift_enter_inserts_newline(void)
 
 /* --- Multi-line relative rendering prefix tests --- */
 
-/* In relative mode (terminal_row == 0), view() must emit \r + EL_TO_END
- * at the start so each frame replaces the previous content instead of
- * appending to it. Without this, stale text accumulates on the line. */
+/* In relative mode (terminal_row == 0), view() must emit EL_TO_END at
+ * the start so each frame replaces the previous content instead of
+ * appending to it. The row-0 column return is the RUNTIME's (the plan's
+ * anchor CR), not the component's; without the EL, stale text would
+ * still accumulate from wherever the cursor landed. */
 static void test_multiline_relative_emits_clear_prefix(void)
 {
     TuiTextInputConfig cfg = { .multiline = 1 };
@@ -2425,9 +2427,8 @@ static void test_multiline_relative_emits_clear_prefix(void)
     DynamicBuffer *buf = dynamic_buffer_create(0);
     tui_textinput_view(input, buf);
     const char *data = dynamic_buffer_data(buf);
-    /* The first bytes should be \r followed by EL_TO_END (CSI K) */
-    assert(data[0] == '\r');
-    assert(strstr(data, "\033[K") != NULL);
+    /* The row opens with EL_TO_END (CSI K) directly — no leading \r. */
+    assert(strncmp(data, "\033[K", 3) == 0);
     dynamic_buffer_destroy(buf);
     tui_textinput_free(input);
 }
@@ -2814,10 +2815,11 @@ static void test_no_chrome_row_in_geometry(void)
     assert(c.row == 1);
     assert(c.col == 2 + 3 + 1);
 
-    /* The relative paint opens with the input's own row. */
+    /* The relative paint: no row-0 CR of its own (the runtime's plan
+     * anchors the frame), so the row opens with EL directly. */
     DynamicBuffer *buf = dynamic_buffer_create(64);
     tui_textinput_view(input, buf);
-    assert(strncmp(dynamic_buffer_data(buf), "\r\033[K> cmd", 11) == 0);
+    assert(strncmp(dynamic_buffer_data(buf), "\033[K> cmd", 10) == 0);
 
     /* Absolute mode: terminal_row IS the input's first row. */
     tui_textinput_set_placement(input, 5);
@@ -2905,7 +2907,7 @@ static void test_wide_cluster_input_scroll_window(void)
      * column 13 (22 - 10 + 1) and holds 9 cells — "defghij" plus the whole
      * emoji. A codepoint-counted window would open one cell earlier, at
      * "cdefghij" (the emoji's two cells counted as one). */
-    assert(strstr(data, "\r\033[Kdefghij\xE2\x9A\xA1") != NULL);
+    assert(strstr(data, "\033[Kdefghij\xE2\x9A\xA1") != NULL);
 
     TuiCursor c = tui_textinput_cursor_pos(input);
     assert(c.col == 22 - 13 + 1);
