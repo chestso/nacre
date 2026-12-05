@@ -204,6 +204,7 @@ static void test_mode_steady_alt(void)
 
     TuiTermState cur = { 0 };
     cur.in_alt_screen = 1;
+    cur.in_inline_mode = 1; /* stale from an earlier inline frame */
     cur.cur_mouse_mode = TUI_MOUSE_MODE_CELL_MOTION;
     cur.cur_kbd_enhancements = TUI_KBD_KITTY;
     cur.cur_bracketed_paste = 1;
@@ -229,6 +230,8 @@ static void test_mode_steady_alt(void)
     assert(steps_with_kind(&plan, TERM_PASTE) == 0);
     assert(plan.post.in_alt_screen == 1);
     assert(plan.post.cur_mouse_mode == TUI_MOUSE_MODE_CELL_MOTION);
+    /* the mode flag is recomputed by every frame, never inherited */
+    assert(plan.post.in_inline_mode == 0);
 
     dynamic_buffer_destroy(layer);
 }

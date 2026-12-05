@@ -251,17 +251,20 @@ static void plan_alt(const TuiTermState *cur, const RuntimeFrame *frame,
     plan->forget_frame = 1;
     post->inline_last_width = 0;
 
-    /* The alt branch owns the alternate buffer: enter it when the
-     * terminal is still in the primary one. A buffer swap restores a
-     * cursor visibility the runtime never set, so the frame's end-state
-     * visibility byte is forced (post carries -1 until the next frame
-     * establishes it). */
+    /* Enter the alternate buffer unconditionally: the ALT branch owns
+     * it (render_mode is the one declaration that decides the screen).
+     * A buffer swap restores a cursor visibility the runtime never set,
+     * so the frame's end-state visibility byte is forced (post carries
+     * -1 until the next frame establishes it). */
     int swapped = 0;
     if (!cur->in_alt_screen) {
         plan_push(plan, TERM_ALT, 1, 0);
         post->in_alt_screen = 1;
         swapped = 1;
     }
+    /* The frame's own mode flag: every frame recomputes it, so a
+     * mid-life switch leaves the runtime on the right teardown path. */
+    post->in_inline_mode = 0;
     if (v->mouse_mode != cur->cur_mouse_mode) {
         plan_push(plan, TERM_MOUSE, (int)v->mouse_mode, 0);
         post->cur_mouse_mode = v->mouse_mode;

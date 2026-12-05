@@ -3292,6 +3292,51 @@ static void test_stop_inline_no_exit_alt_screen(void)
     fclose(fp);
 }
 
+/* A mid-life switch from inline frames to alt frames must leave the
+ * runtime on the ALT teardown path. The inline flag used to stay set
+ * (the alt branch never cleared it), so stop() took the inline
+ * teardown: no alt-buffer exit, a stray \r\n into the alt screen, and
+ * no saved-cursor restore. */
+static void test_alt_frame_clears_inline_mode(void)
+{
+    char outbuf[4096];
+    memset(outbuf, 0, sizeof(outbuf));
+    FILE *fp = fmemopen(outbuf, sizeof(outbuf), "w");
+    assert(fp != NULL);
+
+    TuiRuntimeConfig cfg = { .output = fp, .raw_mode = 0 };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    /* Frame 1: inline — the flag is set, the runtime is on the inline
+     * teardown path. */
+    reset_view_stub();
+    s_view_to_return.render_mode = TUI_RENDER_INLINE;
+    tui_runtime_start(rt);
+    tui_runtime_flush(rt);
+    assert(rt->term.in_inline_mode == 1);
+
+    /* Frame 2: alt — the flag is cleared with the switch. */
+    size_t pos = ftell(fp);
+    reset_view_stub();
+    tui_runtime_flush(rt);
+    fflush(fp);
+    assert(rt->term.in_alt_screen == 1);
+    assert(rt->term.in_inline_mode == 0);
+
+    /* stop() then takes the ALT teardown: the buffer is exited and the
+     * saved cursor restored — no inline teardown bytes. */
+    tui_runtime_stop(rt);
+    fflush(fp);
+    const char *seg = outbuf + pos;
+    assert(strstr(seg, "?1049l") != NULL);
+    assert(strstr(seg, DECRC) != NULL);
+    assert(strstr(seg, "\r\n") == NULL);
+
+    tui_runtime_free(rt);
+    fclose(fp);
+}
+
 /* Inline stop() must NOT emit DECRC (ESC 8) — that would restore the
  * cursor to the pre-inline position, erasing any output printed after
  * stop(). Instead, stop writes \r\n to move past the input. */
@@ -4435,6 +4480,7 @@ int main(void)
     RUN_TEST(test_stop_inline_moves_cursor_down);
     RUN_TEST(test_stop_inline_no_exit_alt_screen);
     RUN_TEST(test_stop_inline_no_decrc);
+    RUN_TEST(test_alt_frame_clears_inline_mode);
     RUN_TEST(test_start_inline_no_decsc);
     RUN_TEST(test_start_resets_inline_lines_rendered);
     RUN_TEST(test_inline_resize_triggers_repaint);
