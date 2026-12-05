@@ -192,6 +192,54 @@ typedef struct TuiRuntimeConfig
     void *clipboard_handler_data;
 } TuiRuntimeConfig;
 
+/* Tracked terminal state — what the runtime believes the terminal has
+ * been told. Every frame's TuiView is diffed against this to decide
+ * which transitions a paint emits; the runtime holds it as
+ * TuiRuntime.term. All fields keep the value the last paint left (or 0
+ * before the first one), never the value the next frame wants — the
+ * reconcile step reads the view, the paint updates this after emitting.
+ *
+ * The eventual shape this feeds is the frame planner: a pure function
+ * from (this state, the frame's declarations) to the transitions a paint
+ * executes plus the next state. Keeping the group named is step one of
+ * that. */
+typedef struct TuiTermState
+{
+    /* Screen */
+    int in_alt_screen;  /* 1 = alternate buffer is current */
+    int in_inline_mode; /* 1 if last flush was inline mode */
+
+    /* Input modes, as pushed to the terminal. */
+    TuiMouseMode cur_mouse_mode;
+    TuiKeyboardEnhancements cur_kbd_enhancements;
+    int cur_bracketed_paste;
+    /* Cursor visibility as the terminal has it: 1 visible, 0 hidden, -1
+     * not established (no frame yet, or a screen-buffer swap since the
+     * last one). Edge-triggered like the modes above; see
+     * runtime_reconcile_cursor in runtime.c. */
+    int cur_cursor_visible;
+
+    /* Inline frame geometry — the last inline frame's extent. */
+    int inline_lines_rendered; /* lines drawn last frame in inline mode */
+    int inline_cursor_row;     /* 0-indexed row where cursor was placed */
+    /* Last inline frame's rendered bytes + cursor column, captured per
+     * inline flush. A terminal WIDTH change re-wraps (reflows) the drawn
+     * lines to the new width, so the frame then spans a different number
+     * of PHYSICAL rows than inline_lines_rendered recorded (kitty and
+     * portty reflow; xterm does not). The next flush uses this to erase
+     * the OLD frame reflow-aware instead of stranding its top rows.
+     * NULL/0 before the first inline flush. Runtime-owned. */
+    DynamicBuffer *inline_last_frame;
+    int inline_last_width;
+    int inline_last_cursor_col;
+    /* Inline transcript partial row (byte-granular commits end
+     * mid-row): the seam can extend the open row on the next write.
+     * inline_partial_cols is the display column of the row's end;
+     * zero/off when no row is open. */
+    int inline_partial_open;
+    int inline_partial_cols;
+} TuiTermState;
+
 /* Runtime state */
 struct TuiRuntime
 {
@@ -216,27 +264,9 @@ struct TuiRuntime
     TuiWidthModel prev_width_model;
     int owns_width_model_pin;
 
-    /* Tracked terminal state — diffed against TuiView each flush. */
-    int in_alt_screen;
-    int inline_lines_rendered; /* lines drawn last frame in inline mode */
-    int inline_cursor_row;     /* 0-indexed row where cursor was placed */
-    int in_inline_mode;        /* 1 if last flush was inline mode */
-    /* Last inline frame's rendered bytes + cursor column, captured per
-     * inline flush. A terminal WIDTH change re-wraps (reflows) the drawn
-     * lines to the new width, so the frame then spans a different number
-     * of PHYSICAL rows than inline_lines_rendered recorded (kitty and
-     * portty reflow; xterm does not). The next flush uses this to erase
-     * the OLD frame reflow-aware instead of stranding its top rows.
-     * NULL/0 before the first inline flush. */
-    DynamicBuffer *inline_last_frame;
-    int inline_last_width;
-    int inline_last_cursor_col;
-    /* Inline transcript partial row (byte-granular commits end
-     * mid-row): the seam can extend the open row on the next write.
-     * inline_partial_cols is the display column of the row's end;
-     * zero/off when no row is open. */
-    int inline_partial_open;
-    int inline_partial_cols;
+    /* Tracked terminal state — diffed against TuiView each flush.
+     * See TuiTermState above; the field-by-field reasoning lives there. */
+    TuiTermState term;
     /* Monotonic time (ms) of the last on_tick dispatch — a record, not
      * the schedule. The schedule is the app's own ETA
      * (get_tick_timeout_ms), turned into an absolute deadline each
@@ -246,14 +276,6 @@ struct TuiRuntime
     /* Monotonic time (ms) at which a parked lone ESC becomes the Escape
      * key; 0 when none is parked. Re-armed on every input batch. */
     long long esc_deadline_ms;
-    TuiMouseMode cur_mouse_mode;
-    TuiKeyboardEnhancements cur_kbd_enhancements;
-    int cur_report_focus;
-    int cur_bracketed_paste;
-    /* Cursor visibility as the terminal has it: 1 visible, 0 hidden, -1 not
-     * established (no frame yet, or a screen-buffer swap since the last one).
-     * Edge-triggered like the modes above; see runtime_reconcile_cursor. */
-    int cur_cursor_visible;
 #ifndef _WIN32
     struct termios orig_termios; /* Saved terminal settings */
     int raw_mode_active;         /* Raw mode currently enabled */

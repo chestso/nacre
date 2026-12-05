@@ -2458,7 +2458,7 @@ static void test_flush_alt_screen_transition(void)
     fflush(fp);
     size_t pos1 = ftell(fp);
     assert(strstr(outbuf, ANSI_ENTER_ALT_SCREEN) != NULL);
-    assert(rt->in_alt_screen == 1);
+    assert(rt->term.in_alt_screen == 1);
 
     /* Frame 2: alt_screen=1 again → no transition, no enter sequence. */
     reset_view_stub();
@@ -2475,7 +2475,7 @@ static void test_flush_alt_screen_transition(void)
     tui_runtime_flush(rt);
     fflush(fp);
     assert(strstr(outbuf + pos2, ANSI_EXIT_ALT_SCREEN) != NULL);
-    assert(rt->in_alt_screen == 0);
+    assert(rt->term.in_alt_screen == 0);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -2519,7 +2519,7 @@ static void test_flush_mouse_mode_transition(void)
     tui_runtime_flush(rt);
     fflush(fp);
     assert(strstr(outbuf, "\x1b[?1000h") != NULL);
-    assert(rt->cur_mouse_mode == TUI_MOUSE_MODE_CELL_MOTION);
+    assert(rt->term.cur_mouse_mode == TUI_MOUSE_MODE_CELL_MOTION);
 
     /* Frame 2: disable. */
     size_t pos = ftell(fp);
@@ -2528,7 +2528,7 @@ static void test_flush_mouse_mode_transition(void)
     tui_runtime_flush(rt);
     fflush(fp);
     assert(strstr(outbuf + pos, "\x1b[?1000l") != NULL);
-    assert(rt->cur_mouse_mode == TUI_MOUSE_MODE_NONE);
+    assert(rt->term.cur_mouse_mode == TUI_MOUSE_MODE_NONE);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -2597,8 +2597,8 @@ static void test_flush_inline_cursor_up_on_second_flush(void)
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_flush(rt);
     /* Simulate 2 lines rendered with cursor on last line (row 1) */
-    rt->inline_lines_rendered = 2;
-    rt->inline_cursor_row = 1; /* 0-indexed, cursor on last line */
+    rt->term.inline_lines_rendered = 2;
+    rt->term.inline_cursor_row = 1; /* 0-indexed, cursor on last line */
     fflush(fp);
     size_t pos1 = ftell(fp);
 
@@ -2629,7 +2629,7 @@ static void test_flush_inline_emits_erase(void)
     reset_view_stub();
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_flush(rt);
-    rt->inline_lines_rendered = 1;
+    rt->term.inline_lines_rendered = 1;
     fflush(fp);
     size_t pos1 = ftell(fp);
 
@@ -2679,7 +2679,7 @@ static void test_flush_inline_counts_lines(void)
 
     /* No content → 0 lines rendered (or 1 for the empty line) */
     /* The count should be the number of \n chars in the content */
-    assert(rt->inline_lines_rendered == 0 || rt->inline_lines_rendered == 1);
+    assert(rt->term.inline_lines_rendered == 0 || rt->term.inline_lines_rendered == 1);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -2719,7 +2719,7 @@ static void test_flush_inline_counts_visual_lines(void)
     fflush(fp);
 
     /* "line1\nline2\nline3" has 2 newlines → 3 visual lines */
-    assert(rt->inline_lines_rendered == 3);
+    assert(rt->term.inline_lines_rendered == 3);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -2739,11 +2739,11 @@ static void test_flush_inline_cursor_up_from_non_last_row(void)
 
     tui_runtime_flush(rt);
     fflush(fp);
-    assert(rt->inline_lines_rendered == 3);
-    assert(rt->inline_cursor_row == 2);
+    assert(rt->term.inline_lines_rendered == 3);
+    assert(rt->term.inline_cursor_row == 2);
 
     /* Simulate cursor on row 0 (user pressed Up) */
-    rt->inline_cursor_row = 0;
+    rt->term.inline_cursor_row = 0;
     size_t pos1 = ftell(fp);
 
     tui_runtime_flush(rt);
@@ -2771,7 +2771,7 @@ static void test_flush_inline_cursor_up_from_middle_row(void)
 
     tui_runtime_flush(rt);
     fflush(fp);
-    rt->inline_cursor_row = 1;
+    rt->term.inline_cursor_row = 1;
     size_t pos1 = ftell(fp);
 
     tui_runtime_flush(rt);
@@ -2799,17 +2799,17 @@ static void test_flush_inline_erases_stale_lines_on_shrink(void)
     /* Frame 1: 3 lines */
     tui_runtime_flush(rt);
     fflush(fp);
-    assert(rt->inline_lines_rendered == 3);
+    assert(rt->term.inline_lines_rendered == 3);
 
     /* Simulate shrink: set prev state, then flush with empty content */
-    rt->inline_lines_rendered = 3;
-    rt->inline_cursor_row = 2;
+    rt->term.inline_lines_rendered = 3;
+    rt->term.inline_cursor_row = 2;
     size_t pos1 = ftell(fp);
 
     /* Use view_stub (empty content → 0 lines) */
     TuiRuntime *rt2 = tui_runtime_create(&view_stub_component, NULL, &cfg);
-    rt2->inline_lines_rendered = 3;
-    rt2->inline_cursor_row = 2;
+    rt2->term.inline_lines_rendered = 3;
+    rt2->term.inline_cursor_row = 2;
     reset_view_stub();
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_flush(rt2);
@@ -2840,7 +2840,7 @@ static void test_runtime_inline_lines_starts_zero(void)
     TuiRuntimeConfig cfg = { .output = fp, .raw_mode = 0 };
     TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
     assert(rt != NULL);
-    assert(rt->inline_lines_rendered == 0);
+    assert(rt->term.inline_lines_rendered == 0);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -2864,8 +2864,8 @@ static void test_finish_inline_moves_past_content_from_last_row(void)
     /* Render 3 lines, cursor on last row (row 2) */
     tui_runtime_flush(rt);
     fflush(fp);
-    assert(rt->inline_lines_rendered == 3);
-    assert(rt->inline_cursor_row == 2);
+    assert(rt->term.inline_lines_rendered == 3);
+    assert(rt->term.inline_cursor_row == 2);
 
     size_t pos = ftell(fp);
     tui_runtime_finish_inline(rt);
@@ -2898,7 +2898,7 @@ static void test_finish_inline_moves_past_content_from_first_row(void)
     fflush(fp);
 
     /* Simulate cursor on row 0 (user pressed Up) */
-    rt->inline_cursor_row = 0;
+    rt->term.inline_cursor_row = 0;
     size_t pos = ftell(fp);
     tui_runtime_finish_inline(rt);
     fflush(fp);
@@ -2925,14 +2925,14 @@ static void test_finish_inline_resets_tracking(void)
 
     tui_runtime_flush(rt);
     fflush(fp);
-    assert(rt->inline_lines_rendered == 3);
-    assert(rt->inline_cursor_row == 2);
+    assert(rt->term.inline_lines_rendered == 3);
+    assert(rt->term.inline_cursor_row == 2);
 
     tui_runtime_finish_inline(rt);
 
     /* Both should be reset to 0 */
-    assert(rt->inline_lines_rendered == 0);
-    assert(rt->inline_cursor_row == 0);
+    assert(rt->term.inline_lines_rendered == 0);
+    assert(rt->term.inline_cursor_row == 0);
 
     /* Next flush should NOT cursor-up */
     size_t pos = ftell(fp);
@@ -2967,7 +2967,7 @@ static void test_clear_inline_erases_frame_and_keeps_lines(void)
     /* 3 rendered lines, cursor on row 1 (middle) */
     tui_runtime_flush(rt);
     fflush(fp);
-    rt->inline_cursor_row = 1;
+    rt->term.inline_cursor_row = 1;
     size_t pos = ftell(fp);
 
     tui_runtime_clear_inline(rt);
@@ -2991,8 +2991,8 @@ static void test_clear_inline_erases_frame_and_keeps_lines(void)
     assert(strstr(outbuf + pos, "\x1b[2A") != NULL);
 
     /* Tracking: lines KEPT, cursor row reset */
-    assert(rt->inline_lines_rendered == 3);
-    assert(rt->inline_cursor_row == 0);
+    assert(rt->term.inline_lines_rendered == 3);
+    assert(rt->term.inline_cursor_row == 0);
 
     /* Next flush renders at the cursor (frame row 0) — no cursor-up */
     tui_runtime_flush(rt);
@@ -3043,8 +3043,8 @@ static void test_clear_inline_stale_erase_still_fires(void)
     /* Now a 1-line frame renders below the printed line; tracking
      * still remembers the erased 3 lines (carried over by the app). */
     TuiRuntime *rt2 = tui_runtime_create(&oneline_component, NULL, &cfg);
-    rt2->inline_lines_rendered = 3; /* carried from the erased frame */
-    rt2->inline_cursor_row = 0;
+    rt2->term.inline_lines_rendered = 3; /* carried from the erased frame */
+    rt2->term.inline_cursor_row = 0;
     tui_runtime_flush(rt2);
     fflush(fp);
 
@@ -3087,7 +3087,7 @@ static void test_clear_inline_before_first_flush_noop(void)
     tui_runtime_clear_inline(rt);
     fflush(fp);
 
-    assert(rt->inline_lines_rendered == 0);
+    assert(rt->term.inline_lines_rendered == 0);
     assert(ftell(fp) == pos); /* nothing written */
 
     tui_runtime_free(rt);
@@ -3140,7 +3140,7 @@ static void test_transcript_write_erases_writes_renders(void)
     assert(strstr(after, "line3") != NULL);
     /* 4. Tracking re-established by the internal flush: 3 lines,
      * cursor row reset (cursor hidden → last row). */
-    assert(rt->inline_lines_rendered == 3);
+    assert(rt->term.inline_lines_rendered == 3);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -3214,7 +3214,7 @@ static void test_transcript_write_twice_no_drift(void)
     const char *after = strstr(b, "line1");
     assert(after != NULL);
     /* Tracking still consistent. */
-    assert(rt->inline_lines_rendered == 3);
+    assert(rt->term.inline_lines_rendered == 3);
 
     tui_runtime_free(rt);
     fclose(fp);
@@ -3265,7 +3265,7 @@ static void test_stop_inline_moves_cursor_down(void)
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_start(rt);
     tui_runtime_flush(rt);
-    rt->inline_lines_rendered = 2;
+    rt->term.inline_lines_rendered = 2;
 
     size_t pos = ftell(fp);
     tui_runtime_stop(rt);
@@ -3379,16 +3379,16 @@ static void test_start_resets_inline_lines_rendered(void)
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_start(rt);
     tui_runtime_flush(rt);
-    rt->inline_lines_rendered = 3; /* simulate 3 lines rendered */
-    rt->inline_cursor_row = 2;     /* cursor on last line */
+    rt->term.inline_lines_rendered = 3; /* simulate 3 lines rendered */
+    rt->term.inline_cursor_row = 2;     /* cursor on last line */
     tui_runtime_stop(rt);
 
     /* After stop, inline_lines_rendered should be 0 */
-    assert(rt->inline_lines_rendered == 0);
+    assert(rt->term.inline_lines_rendered == 0);
 
     /* Start again — should still be 0 */
     tui_runtime_start(rt);
-    assert(rt->inline_lines_rendered == 0);
+    assert(rt->term.inline_lines_rendered == 0);
 
     /* Next flush should NOT cursor-up (inline_lines_rendered == 0) */
     size_t pos = ftell(fp);
@@ -3418,8 +3418,8 @@ static void test_inline_resize_triggers_repaint(void)
     reset_view_stub();
     s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_flush(rt);
-    rt->inline_lines_rendered = 2;
-    rt->inline_cursor_row = 1; /* cursor was on last line */
+    rt->term.inline_lines_rendered = 2;
+    rt->term.inline_cursor_row = 1; /* cursor was on last line */
     fflush(fp);
     size_t pos1 = ftell(fp);
 
@@ -3755,7 +3755,7 @@ static void test_flush_cursor_reconcile_inline_steady(void)
     const char *seg = kbd_capture(out, buf, sizeof(buf)) + end0;
     assert(kbd_count(seg, ANSI_HIDE_CURSOR) == 0);
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 1);
-    assert(rt->cur_cursor_visible == 1);
+    assert(rt->term.cur_cursor_visible == 1);
 
     /* The spinner keeps ticking (5 more frames, same declaration): no
      * visibility byte may appear between end1 and the new end. */
@@ -3782,7 +3782,7 @@ static void test_flush_cursor_reconcile_inline_steady(void)
     seg = kbd_capture(out, buf, sizeof(buf)) + end1;
     assert(kbd_count(seg, ANSI_HIDE_CURSOR) == 1);
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 0);
-    assert(rt->cur_cursor_visible == 0);
+    assert(rt->term.cur_cursor_visible == 0);
 
     /* Steady hidden frames emit nothing either. */
     reset_view_stub();
@@ -3804,13 +3804,13 @@ static void test_flush_cursor_reconcile_inline_steady(void)
     seg = kbd_capture(out, buf, sizeof(buf)) + end3;
     assert(kbd_count(seg, ANSI_HIDE_CURSOR) == 0);
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 1);
-    assert(rt->cur_cursor_visible == 1);
+    assert(rt->term.cur_cursor_visible == 1);
 
     /* Stop shows the cursor for the shell (explicit, tracked). */
     tui_runtime_stop(rt);
     seg = kbd_capture(out, buf, sizeof(buf)) + end4;
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 1);
-    assert(rt->cur_cursor_visible == 1);
+    assert(rt->term.cur_cursor_visible == 1);
 
     tui_runtime_free(rt);
     fclose(out);
@@ -4047,7 +4047,7 @@ static void test_flush_cursor_alt_swap_reestablishes(void)
     assert(strstr(seg, ANSI_ENTER_ALT_SCREEN) != NULL);
     assert(kbd_count(seg, ANSI_HIDE_CURSOR) == 0);
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 1);
-    assert(rt->cur_cursor_visible == 1);
+    assert(rt->term.cur_cursor_visible == 1);
 
     /* Frame 3, same declaration: no visibility bytes at all. */
     reset_view_stub();

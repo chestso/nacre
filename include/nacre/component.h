@@ -124,7 +124,6 @@ typedef struct TuiView
     TuiRenderMode render_mode;                /* how to paint each frame (default: ALT_SCREEN) */
     TuiMouseMode mouse_mode;                  /* mouse tracking */
     TuiKeyboardEnhancements kbd_enhancements; /* keyboard protocol */
-    int report_focus;                         /* 1 = enable focus events */
     int bracketed_paste;                      /* 1 = enable bracketed paste */
 
     /* Window title. NULL = leave alone. */

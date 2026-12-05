@@ -494,8 +494,8 @@ static void test_byte_batch_extends_partial_row(void)
 
     h_send(h, tui_msg_stream_text(-1, "abc", 3, TUI_STREAM_LINES)); /* no newline */
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 3);
     assert(tui_transcript_commit_count(h->t) == 1);
     const char *out = h_read(h);
     assert(strstr(out, "abc\r\n") != NULL); /* cursor moved below the row */
@@ -504,7 +504,7 @@ static void test_byte_batch_extends_partial_row(void)
      * col 3) instead of starting a fresh line */
     h_send(h, tui_msg_stream_text(-1, "def\n", 4, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 0);
+    assert(h->rt->term.inline_partial_open == 0);
     out = h_read(h);
     assert(strstr(out, "abc\r\ndef") == NULL); /* no fresh-line lie */
     /* the extension sequence, then the continuation bytes */
@@ -1128,10 +1128,10 @@ static void test_submit_finalizes_without_echo(void)
      * row closes */
     h_send(h, tui_msg_stream_text(-1, "tail bytes", 10, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_open == 1);
     h_send(h, tui_msg_transcript_submit(NULL, 0));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 0);
+    assert(h->rt->term.inline_partial_open == 0);
 
     h_free(h);
 }
@@ -1153,7 +1153,7 @@ static void test_clear_resets_and_emits_nothing(void)
     /* an open partial row + clear: emits nothing, orphans the row */
     h_send(h, tui_msg_stream_text(-1, "abc", 3, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_open == 1);
     unsigned long commits = tui_transcript_commit_count(h->t);
     size_t before_len = strlen(h_read(h));
 
@@ -1161,7 +1161,7 @@ static void test_clear_resets_and_emits_nothing(void)
     h_flush(h);
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == commits);
-    assert(h->rt->inline_partial_open == 0); /* orphaned, not extended */
+    assert(h->rt->term.inline_partial_open == 0); /* orphaned, not extended */
     /* no transcript content was emitted; and no extension sequence */
     const char *out = h_read(h);
     assert(count_substr(out, "abc") == 1); /* the one from before clear */
@@ -1424,7 +1424,7 @@ static void test_split_escape_sequence_passthrough(void)
     static const char csi_tail[] = "mred\n";
     h_send(h, tui_msg_stream_text(-1, csi_head, strlen(csi_head), TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 0); /* nothing emitted yet */
+    assert(h->rt->term.inline_partial_open == 0); /* nothing emitted yet */
 
     h_send(h, tui_msg_stream_text(-1, csi_tail, strlen(csi_tail), TUI_STREAM_LINES));
     h_flush(h);
@@ -1432,8 +1432,8 @@ static void test_split_escape_sequence_passthrough(void)
     /* SGR kept, one row — and the write ends at default (see the SGR
      * containment tests: the live region is repainted in the same write) */
     assert(strstr(out, "\x1b[31mred\x1b[0m\r\n") != NULL);
-    assert(strstr(out, "\r\nmred\r\n") == NULL); /* no fresh-line lie */
-    assert(h->rt->inline_partial_open == 0);     /* row completed */
+    assert(strstr(out, "\r\nmred\r\n") == NULL);  /* no fresh-line lie */
+    assert(h->rt->term.inline_partial_open == 0); /* row completed */
 
     /* Policy: framing sequences (cursor movement, EL) are stripped,
      * SGR survives. */
@@ -2133,12 +2133,12 @@ static void test_partial_row_wrapped_extends_at_column(void)
     memset(run, 'z', 90); /* 90 cols -> wraps to row 1, col 30 */
     h_send(h, tui_msg_stream_text(-1, run, 90, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 90);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 90);
 
     h_send(h, tui_msg_stream_text(-1, "def\n", 4, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_open == 0);
+    assert(h->rt->term.inline_partial_open == 0);
     /* up one physical row, then right to column 30 (90 % 60) */
     assert(strstr(h_read(h), "\x1b[1A\r\x1b[30Cdef\r\n") != NULL);
 
@@ -2157,7 +2157,7 @@ static void test_partial_row_exact_wrap_extends_on_row(void)
     memset(run, 'q', 60); /* exactly one full row */
     h_send(h, tui_msg_stream_text(-1, run, 60, TUI_STREAM_LINES));
     h_flush(h);
-    assert(h->rt->inline_partial_cols == 60);
+    assert(h->rt->term.inline_partial_cols == 60);
 
     h_send(h, tui_msg_stream_text(-1, "def\n", 4, TUI_STREAM_LINES));
     h_flush(h);
@@ -2282,7 +2282,7 @@ static void test_cr_replaces_within_one_batch(void)
     assert(strstr(out, "10%") == NULL || strstr(out, "10%") > strstr(out, "100%"));
     assert(strstr(out, "50%") == NULL);
     assert(strstr(out, "\x1b[J") == NULL); /* staged only: no screen rewind */
-    assert(h->rt->inline_partial_open == 0);
+    assert(h->rt->term.inline_partial_open == 0);
     assert(tui_transcript_commit_count(h->t) == 1);
 
     h_free(h);
@@ -2299,16 +2299,16 @@ static void test_cr_replaces_row_open_from_earlier_batch(void)
 
     CR_SEND(h, "10%");
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 3);
     size_t mark = strlen(h_read(h));
 
     CR_SEND(h, "\r50%");
     h_flush(h);
     const char *out = h_after(h, mark);
     assert(strstr(out, REWIND_UP(1) "50%") != NULL);
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 3);
 
     /* a SHORTER frame: the row is replaced, the old tail does not stay */
     mark = strlen(h_read(h));
@@ -2316,7 +2316,7 @@ static void test_cr_replaces_row_open_from_earlier_batch(void)
     h_flush(h);
     out = h_after(h, mark);
     assert(strstr(out, REWIND_UP(1) "7%") != NULL);
-    assert(h->rt->inline_partial_cols == 2);
+    assert(h->rt->term.inline_partial_cols == 2);
 
     /* and the row still ends normally */
     mark = strlen(h_read(h));
@@ -2324,7 +2324,7 @@ static void test_cr_replaces_row_open_from_earlier_batch(void)
     h_flush(h);
     out = h_after(h, mark);
     assert(strstr(out, REWIND_UP(1) "100%\r\n") != NULL);
-    assert(h->rt->inline_partial_open == 0);
+    assert(h->rt->term.inline_partial_open == 0);
 
     h_free(h);
 }
@@ -2346,8 +2346,8 @@ static void test_cr_alone_keeps_the_last_frame(void)
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == commits); /* nothing to write */
     assert(strlen(h_read(h)) == mark);
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 3);
 
     /* the next frame performs the replace */
     CR_SEND(h, "60%\n");
@@ -2442,13 +2442,13 @@ static void test_cr_replace_rewinds_a_wrapped_row(void)
     memset(run, 'w', 130); /* 130 cols: three physical rows (60+60+10) */
     h_send(h, tui_msg_stream_text(-1, run, 130, TUI_STREAM_TERMINAL));
     h_flush(h);
-    assert(h->rt->inline_partial_cols == 130);
+    assert(h->rt->term.inline_partial_cols == 130);
     size_t mark = strlen(h_read(h));
 
     CR_SEND(h, "\rshort");
     h_flush(h);
     assert(strstr(h_after(h, mark), REWIND_UP(3) "short") != NULL);
-    assert(h->rt->inline_partial_cols == 5);
+    assert(h->rt->term.inline_partial_cols == 5);
 
     h_free(h);
 }
@@ -2661,12 +2661,12 @@ static void test_runtime_replace_needs_an_open_row(void)
     assert(strstr(h_read(h), "plain\r\n") != NULL);
 
     tui_runtime_transcript_write(h->rt, "open", 4, 0);
-    assert(h->rt->inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_open == 1);
     size_t mark = strlen(h_read(h));
     tui_runtime_transcript_write(h->rt, "new", 3,
                                  1);
     assert(strstr(h_after(h, mark), REWIND_UP(1) "new") != NULL);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_cols == 3);
 
     h_free(h);
 }
@@ -2863,14 +2863,14 @@ static void test_utf8_cr_replace_across_a_split_glyph(void)
     CR_SEND(h, "\r\xc3");
     h_flush(h);
     /* nothing printed yet: the row still shows its last frame */
-    assert(h->rt->inline_partial_open == 1);
-    assert(h->rt->inline_partial_cols == 3);
+    assert(h->rt->term.inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_cols == 3);
 
     size_t mark = strlen(h_read(h));
     CR_SEND(h, "\xa9");
     h_flush(h);
     assert(strstr(h_after(h, mark), REWIND_UP(1) "\xc3\xa9") != NULL);
-    assert(h->rt->inline_partial_cols == 1);
+    assert(h->rt->term.inline_partial_cols == 1);
 
     h_free(h);
 }
@@ -2943,7 +2943,7 @@ static void test_sgr_extend_restates_the_state(void)
 
     TEXT_SEND(h, "\x1b[31mred");
     h_flush(h);
-    assert(h->rt->inline_partial_open == 1);
+    assert(h->rt->term.inline_partial_open == 1);
     assert(strstr(h_read(h), "\x1b[31mred\x1b[0m") != NULL);
 
     size_t mark = strlen(h_read(h));
@@ -2965,7 +2965,7 @@ static void test_sgr_state_carries_across_rows(void)
 
     TEXT_SEND(h, "\x1b[31mone\n");
     h_flush(h);
-    assert(h->rt->inline_partial_open == 0); /* the row ENDED; the colour did not */
+    assert(h->rt->term.inline_partial_open == 0); /* the row ENDED; the colour did not */
     assert(strstr(h_read(h), "\x1b[31mone\x1b[0m\r\n") != NULL);
     size_t mark = strlen(h_read(h));
     TEXT_SEND(h, "two\n");

@@ -485,15 +485,15 @@ static int kbd_wire_flags(TuiKeyboardEnhancements k)
 static void runtime_reconcile_kbd(TuiRuntime *runtime,
                                   TuiKeyboardEnhancements declared)
 {
-    if (declared == runtime->cur_kbd_enhancements)
+    if (declared == runtime->term.cur_kbd_enhancements)
         return;
-    if (kbd_wire_flags(runtime->cur_kbd_enhancements) != 0)
+    if (kbd_wire_flags(runtime->term.cur_kbd_enhancements) != 0)
         runtime_emit_str(runtime, ANSI_DISABLE_KITTY_KBD);
     char push[ANSI_KBD_PUSH_BUFSIZE];
     ansi_format_kbd_push(push, sizeof(push), kbd_wire_flags(declared));
     if (push[0] != '\0')
         runtime_emit_str(runtime, push);
-    runtime->cur_kbd_enhancements = declared;
+    runtime->term.cur_kbd_enhancements = declared;
 }
 
 /* Reconcile the terminal's cursor visibility toward `visible`, emitting the
@@ -516,11 +516,11 @@ static void runtime_reconcile_kbd(TuiRuntime *runtime,
  * visible reconciles to 1 only after its cursor placement. */
 static void runtime_reconcile_cursor(TuiRuntime *runtime, int visible)
 {
-    if (runtime->cur_cursor_visible == visible)
+    if (runtime->term.cur_cursor_visible == visible)
         return;
     runtime_emit_str(runtime,
                      visible ? ANSI_SHOW_CURSOR : ANSI_HIDE_CURSOR);
-    runtime->cur_cursor_visible = visible;
+    runtime->term.cur_cursor_visible = visible;
 }
 
 /* ------------------------------------------------------------------ */
@@ -720,7 +720,7 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
 
     /* No frame has run, so the terminal's cursor visibility is unknown to
      * nacre; the first frame establishes it (runtime_reconcile_cursor). */
-    runtime->cur_cursor_visible = -1;
+    runtime->term.cur_cursor_visible = -1;
 
     runtime->running = 1;
     runtime->quit_requested = 0;
@@ -764,8 +764,8 @@ void tui_runtime_free(TuiRuntime *runtime)
     if (runtime->view_buf)
         dynamic_buffer_destroy(runtime->view_buf);
 
-    if (runtime->inline_last_frame)
-        dynamic_buffer_destroy(runtime->inline_last_frame);
+    if (runtime->term.inline_last_frame)
+        dynamic_buffer_destroy(runtime->term.inline_last_frame);
 
     if (runtime->out_stage)
         dynamic_buffer_destroy(runtime->out_stage);
@@ -1028,10 +1028,10 @@ void tui_runtime_start(TuiRuntime *runtime)
      * and writes a newline; start() just begins from current position.
      * Reset inline_lines_rendered so the first flush doesn't cursor-up
      * into the old content (which is now above us in the scrollback). */
-    if (!runtime->in_inline_mode)
+    if (!runtime->term.in_inline_mode)
         runtime_write(runtime, DECSC);
     else
-        runtime->inline_lines_rendered = 0;
+        runtime->term.inline_lines_rendered = 0;
     inline_forget_frame(runtime);
     runtime_paint_end(runtime);
     runtime->started = 1;
@@ -1049,9 +1049,9 @@ void tui_runtime_stop(TuiRuntime *runtime)
     runtime_write(runtime, ANSI_SHOW_CURSOR);
     /* The shell wants a visible cursor at exit; say so explicitly and
      * track it (a later start() resumes from here). */
-    runtime->cur_cursor_visible = 1;
+    runtime->term.cur_cursor_visible = 1;
 
-    if (runtime->in_inline_mode) {
+    if (runtime->term.in_inline_mode) {
         /* Inline mode: write \r\n to end the current input line, then
          * drop the modes this app set (bracketed paste, and the pushed
          * keyboard flags — leaving them pushed would hand the shell
@@ -1059,40 +1059,40 @@ void tui_runtime_stop(TuiRuntime *runtime)
          * appear on fresh lines below. Do NOT do DECRC — we want the
          * cursor to stay here, not jump back to where start() saved it. */
         runtime_write(runtime, "\r\n");
-        if (kbd_wire_flags(runtime->cur_kbd_enhancements) != 0) {
+        if (kbd_wire_flags(runtime->term.cur_kbd_enhancements) != 0) {
             runtime_write(runtime, ANSI_DISABLE_KITTY_KBD);
-            runtime->cur_kbd_enhancements = TUI_KBD_NONE;
+            runtime->term.cur_kbd_enhancements = TUI_KBD_NONE;
         }
-        if (runtime->cur_bracketed_paste) {
+        if (runtime->term.cur_bracketed_paste) {
             runtime_write(runtime, ANSI_DISABLE_BRACKETED_PASTE);
-            runtime->cur_bracketed_paste = 0;
+            runtime->term.cur_bracketed_paste = 0;
         }
-        runtime->inline_lines_rendered = 0;
-        runtime->inline_cursor_row = 0;
-        runtime->inline_partial_open = 0;
-        runtime->inline_partial_cols = 0;
-        runtime->in_inline_mode = 0;
+        runtime->term.inline_lines_rendered = 0;
+        runtime->term.inline_cursor_row = 0;
+        runtime->term.inline_partial_open = 0;
+        runtime->term.inline_partial_cols = 0;
+        runtime->term.in_inline_mode = 0;
         runtime_paint_end(runtime);
         runtime->started = 0;
         runtime_restore_mode(runtime);
         return;
     }
 
-    if (kbd_wire_flags(runtime->cur_kbd_enhancements) != 0) {
+    if (kbd_wire_flags(runtime->term.cur_kbd_enhancements) != 0) {
         runtime_write(runtime, ANSI_DISABLE_KITTY_KBD);
-        runtime->cur_kbd_enhancements = TUI_KBD_NONE;
+        runtime->term.cur_kbd_enhancements = TUI_KBD_NONE;
     }
-    if (runtime->cur_bracketed_paste) {
+    if (runtime->term.cur_bracketed_paste) {
         runtime_write(runtime, ANSI_DISABLE_BRACKETED_PASTE);
-        runtime->cur_bracketed_paste = 0;
+        runtime->term.cur_bracketed_paste = 0;
     }
-    if (runtime->cur_mouse_mode != TUI_MOUSE_MODE_NONE) {
+    if (runtime->term.cur_mouse_mode != TUI_MOUSE_MODE_NONE) {
         runtime_write(runtime, ANSI_DISABLE_MOUSE);
-        runtime->cur_mouse_mode = TUI_MOUSE_MODE_NONE;
+        runtime->term.cur_mouse_mode = TUI_MOUSE_MODE_NONE;
     }
-    if (runtime->in_alt_screen) {
+    if (runtime->term.in_alt_screen) {
         runtime_write(runtime, ANSI_EXIT_ALT_SCREEN);
-        runtime->in_alt_screen = 0;
+        runtime->term.in_alt_screen = 0;
     }
     runtime_write(runtime, DECRC); /* Restore saved cursor position */
 
@@ -1107,9 +1107,9 @@ void tui_runtime_stop(TuiRuntime *runtime)
  * (memory-reuse). */
 static void inline_forget_frame(TuiRuntime *runtime)
 {
-    if (runtime->inline_last_frame)
-        dynamic_buffer_clear(runtime->inline_last_frame);
-    runtime->inline_last_width = 0;
+    if (runtime->term.inline_last_frame)
+        dynamic_buffer_clear(runtime->term.inline_last_frame);
+    runtime->term.inline_last_width = 0;
 }
 
 /* Finish inline mode: move cursor past all rendered content so
@@ -1121,14 +1121,14 @@ static void inline_forget_frame(TuiRuntime *runtime)
  * a later commit starts below it instead of extending it). */
 void tui_runtime_finish_inline(TuiRuntime *runtime)
 {
-    if (!runtime || !runtime->in_inline_mode)
+    if (!runtime || !runtime->term.in_inline_mode)
         return;
 
     runtime_paint_begin(runtime);
 
     /* Move from current cursor row to the last rendered row */
-    int last_row = runtime->inline_lines_rendered - 1;
-    int down = last_row - runtime->inline_cursor_row;
+    int last_row = runtime->term.inline_lines_rendered - 1;
+    int down = last_row - runtime->term.inline_cursor_row;
     if (down > 0) {
         char down_buf[16];
         ansi_format_cursor_down(down_buf, sizeof(down_buf), down);
@@ -1139,10 +1139,10 @@ void tui_runtime_finish_inline(TuiRuntime *runtime)
     runtime_emit_str(runtime, "\r\n");
 
     /* Reset so the next flush doesn't cursor-up into old content */
-    runtime->inline_lines_rendered = 0;
-    runtime->inline_cursor_row = 0;
-    runtime->inline_partial_open = 0;
-    runtime->inline_partial_cols = 0;
+    runtime->term.inline_lines_rendered = 0;
+    runtime->term.inline_cursor_row = 0;
+    runtime->term.inline_partial_open = 0;
+    runtime->term.inline_partial_cols = 0;
     inline_forget_frame(runtime);
 
     runtime_paint_end(runtime);
@@ -1162,17 +1162,17 @@ void tui_runtime_finish_inline(TuiRuntime *runtime)
  * paint so a direct call is still ONE delivery. */
 static void clear_inline_paint(TuiRuntime *runtime)
 {
-    int lines = runtime->inline_lines_rendered;
+    int lines = runtime->term.inline_lines_rendered;
     if (lines <= 0) {
-        runtime->inline_cursor_row = 0;
+        runtime->term.inline_cursor_row = 0;
         return;
     }
 
     /* Cursor-up to frame row 0 */
-    if (runtime->inline_cursor_row > 0) {
+    if (runtime->term.inline_cursor_row > 0) {
         char up_buf[16];
         ansi_format_cursor_up(up_buf, sizeof(up_buf),
-                              runtime->inline_cursor_row);
+                              runtime->term.inline_cursor_row);
         runtime_emit_str(runtime, up_buf);
     }
 
@@ -1200,7 +1200,7 @@ static void clear_inline_paint(TuiRuntime *runtime)
         runtime_emit_str(runtime, up_buf);
     }
 
-    runtime->inline_cursor_row = 0;
+    runtime->term.inline_cursor_row = 0;
     /* The frame's bytes are erased; a later width change must not try to
      * erase them again. */
     inline_forget_frame(runtime);
@@ -1208,7 +1208,7 @@ static void clear_inline_paint(TuiRuntime *runtime)
 
 void tui_runtime_clear_inline(TuiRuntime *runtime)
 {
-    if (!runtime || !runtime->in_inline_mode)
+    if (!runtime || !runtime->term.in_inline_mode)
         return;
     runtime_paint_begin(runtime);
     clear_inline_paint(runtime);
@@ -1249,11 +1249,11 @@ void tui_runtime_clear_inline(TuiRuntime *runtime)
 static void transcript_write_paint(TuiRuntime *runtime, const char *bytes,
                                    size_t len, int replace_open_row)
 {
-    int open = runtime->inline_partial_open && runtime->in_inline_mode;
+    int open = runtime->term.inline_partial_open && runtime->term.in_inline_mode;
     int replace = open && replace_open_row;
     int extend = open && !replace;
-    int cols = extend ? runtime->inline_partial_cols : 0;
-    int old_cols = runtime->inline_partial_cols;
+    int cols = extend ? runtime->term.inline_partial_cols : 0;
+    int old_cols = runtime->term.inline_partial_cols;
 
     /* Erase the current frame in place; the cursor lands at frame
      * row 0 (or wherever it is with no frame — nothing to erase). */
@@ -1310,21 +1310,21 @@ static void transcript_write_paint(TuiRuntime *runtime, const char *bytes,
     TuiAnsiScan esc = { 0 };
     int col = tui_rowcols_advance(cols, bytes, len, &esc);
     if (ends_open) {
-        runtime->inline_partial_open = 1;
-        runtime->inline_partial_cols = col;
+        runtime->term.inline_partial_open = 1;
+        runtime->term.inline_partial_cols = col;
         /* move below the open row so the live region renders on its
          * own rows; the next call moves back up to extend it */
         runtime_emit_str(runtime, "\r\n");
     } else {
-        runtime->inline_partial_open = 0;
-        runtime->inline_partial_cols = 0;
+        runtime->term.inline_partial_open = 0;
+        runtime->term.inline_partial_cols = 0;
     }
 
     /* Reset BOTH trackers: the next render must not cursor-up (the
      * old frame is gone from the screen) and must not stale-erase
      * into the fresh transcript lines. */
-    runtime->inline_lines_rendered = 0;
-    runtime->inline_cursor_row = 0;
+    runtime->term.inline_lines_rendered = 0;
+    runtime->term.inline_cursor_row = 0;
 
     /* Re-render the live region below the printed lines NOW, so the
      * geometry is re-established from the post-write cursor inside
@@ -1356,8 +1356,8 @@ void tui_runtime_transcript_orphan(TuiRuntime *runtime)
 {
     if (!runtime)
         return;
-    runtime->inline_partial_open = 0;
-    runtime->inline_partial_cols = 0;
+    runtime->term.inline_partial_open = 0;
+    runtime->term.inline_partial_cols = 0;
 }
 
 /* Erase the previously-drawn inline frame after a terminal WIDTH change.
@@ -1372,12 +1372,12 @@ void tui_runtime_transcript_orphan(TuiRuntime *runtime)
  * its top rows are stranded on screen (the "duplicated status line"). */
 static void inline_clear_reflowed(TuiRuntime *runtime)
 {
-    const char *data = dynamic_buffer_data(runtime->inline_last_frame);
-    size_t len = dynamic_buffer_len(runtime->inline_last_frame);
+    const char *data = dynamic_buffer_data(runtime->term.inline_last_frame);
+    size_t len = dynamic_buffer_len(runtime->term.inline_last_frame);
     int w = runtime->term_width > 1 ? runtime->term_width : 80;
 
-    int cursor_row = runtime->inline_cursor_row; /* old visual row */
-    int cursor_col = runtime->inline_last_cursor_col;
+    int cursor_row = runtime->term.inline_cursor_row; /* old visual row */
+    int cursor_col = runtime->term.inline_last_cursor_col;
 
     /* Walk the frame's lines (one visual row per stored line): sum each
      * line's reflowed physical rows, and the physical row the cursor sits
@@ -1533,24 +1533,24 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
         runtime_reconcile_cursor(runtime, 0);
 
     if (v->render_mode == TUI_RENDER_INLINE) {
-        runtime->in_inline_mode = 1;
+        runtime->term.in_inline_mode = 1;
 
         /* Inline mode: no alt screen and no mouse. The keyboard
          * protocol is independent of the screen buffer, so it is
          * reconciled here too (an inline app is exactly the shape that
          * wants Shift+Enter and an unambiguous Esc). */
         runtime_reconcile_kbd(runtime, v->kbd_enhancements);
-        if (v->bracketed_paste != runtime->cur_bracketed_paste) {
+        if (v->bracketed_paste != runtime->term.cur_bracketed_paste) {
             runtime_emit_str(runtime,
                              v->bracketed_paste
                                  ? ANSI_ENABLE_BRACKETED_PASTE
                                  : ANSI_DISABLE_BRACKETED_PASTE);
-            runtime->cur_bracketed_paste = v->bracketed_paste;
+            runtime->term.cur_bracketed_paste = v->bracketed_paste;
         }
 
         /* Save previous state before overwriting */
-        int prev_lines = runtime->inline_lines_rendered;
-        int prev_cursor_row = runtime->inline_cursor_row;
+        int prev_lines = runtime->term.inline_lines_rendered;
+        int prev_cursor_row = runtime->term.inline_cursor_row;
 
         /* A terminal WIDTH change since the last inline paint reflowed the
          * old frame's drawn lines (kitty/portty rewrap; xterm does not), so
@@ -1559,9 +1559,9 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
          * otherwise the cursor-up lands inside the reflowed frame and its
          * top rows are stranded (the duplicated status line). */
         int reflow_cleared = 0;
-        if (runtime->term_width != runtime->inline_last_width &&
-            runtime->inline_last_frame &&
-            dynamic_buffer_len(runtime->inline_last_frame) > 0) {
+        if (runtime->term_width != runtime->term.inline_last_width &&
+            runtime->term.inline_last_frame &&
+            dynamic_buffer_len(runtime->term.inline_last_frame) > 0) {
             inline_clear_reflowed(runtime);
             reflow_cleared = 1;
             prev_lines = 0;
@@ -1618,7 +1618,7 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
         /* Visual rows = newlines + 1 (the first line has no preceding \n) */
         if (len > 0)
             line_count++;
-        runtime->inline_lines_rendered = line_count;
+        runtime->term.inline_lines_rendered = line_count;
 
         /* Erase stale lines below the new content if the previous frame
          * had more lines than the current one. prev_lines was saved
@@ -1654,7 +1654,7 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
                                       lines_to_move_up);
                 runtime_emit_str(runtime, up_buf);
             }
-            runtime->inline_cursor_row = cursor_row_in_content;
+            runtime->term.inline_cursor_row = cursor_row_in_content;
             /* Move to column: \r + cursor forward */
             runtime_emit_str(runtime, "\r");
             if (v->cursor.col > 1) {
@@ -1666,20 +1666,20 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
             runtime_reconcile_cursor(runtime, 1);
         } else {
             /* Cursor hidden — stays at end of last line */
-            runtime->inline_cursor_row = line_count - 1;
+            runtime->term.inline_cursor_row = line_count - 1;
         }
 
         /* Remember this frame's bytes, the width they were painted at,
          * and the cursor column, so a later terminal-width change can
          * erase it reflow-aware (see inline_clear_reflowed). */
-        if (!runtime->inline_last_frame)
-            runtime->inline_last_frame = dynamic_buffer_create(len + 64);
-        if (runtime->inline_last_frame) {
-            dynamic_buffer_clear(runtime->inline_last_frame);
-            dynamic_buffer_append(runtime->inline_last_frame, data, len);
+        if (!runtime->term.inline_last_frame)
+            runtime->term.inline_last_frame = dynamic_buffer_create(len + 64);
+        if (runtime->term.inline_last_frame) {
+            dynamic_buffer_clear(runtime->term.inline_last_frame);
+            dynamic_buffer_append(runtime->term.inline_last_frame, data, len);
         }
-        runtime->inline_last_width = runtime->term_width;
-        runtime->inline_last_cursor_col =
+        runtime->term.inline_last_width = runtime->term_width;
+        runtime->term.inline_last_cursor_col =
             v->cursor.visible ? v->cursor.col : 0;
 
         return;
@@ -1692,29 +1692,29 @@ static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
     inline_forget_frame(runtime);
 
     /* 2. Reconcile mode toggles before content. */
-    if (v->alt_screen != runtime->in_alt_screen) {
+    if (v->alt_screen != runtime->term.in_alt_screen) {
         runtime_emit_str(runtime, v->alt_screen ? ANSI_ENTER_ALT_SCREEN
                                                 : ANSI_EXIT_ALT_SCREEN);
-        runtime->in_alt_screen = v->alt_screen;
+        runtime->term.in_alt_screen = v->alt_screen;
         /* A screen-buffer swap restores a cursor visibility the runtime
          * never set; the next frame re-establishes it with an explicit
          * byte. */
-        runtime->cur_cursor_visible = -1;
+        runtime->term.cur_cursor_visible = -1;
     }
-    if (v->mouse_mode != runtime->cur_mouse_mode) {
-        if (runtime->cur_mouse_mode != TUI_MOUSE_MODE_NONE)
+    if (v->mouse_mode != runtime->term.cur_mouse_mode) {
+        if (runtime->term.cur_mouse_mode != TUI_MOUSE_MODE_NONE)
             runtime_emit_str(runtime, ANSI_DISABLE_MOUSE);
         if (v->mouse_mode != TUI_MOUSE_MODE_NONE)
             runtime_emit_str(runtime, ANSI_ENABLE_MOUSE);
-        runtime->cur_mouse_mode = v->mouse_mode;
+        runtime->term.cur_mouse_mode = v->mouse_mode;
     }
-    if (v->kbd_enhancements != runtime->cur_kbd_enhancements)
+    if (v->kbd_enhancements != runtime->term.cur_kbd_enhancements)
         runtime_reconcile_kbd(runtime, v->kbd_enhancements);
-    if (v->bracketed_paste != runtime->cur_bracketed_paste) {
+    if (v->bracketed_paste != runtime->term.cur_bracketed_paste) {
         runtime_emit_str(runtime, v->bracketed_paste
                                       ? ANSI_ENABLE_BRACKETED_PASTE
                                       : ANSI_DISABLE_BRACKETED_PASTE);
-        runtime->cur_bracketed_paste = v->bracketed_paste;
+        runtime->term.cur_bracketed_paste = v->bracketed_paste;
     }
 
     /* 3. Content. */
