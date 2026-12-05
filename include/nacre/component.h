@@ -93,11 +93,15 @@ typedef enum
     TUI_KBD_KITTY_TEXT = 1 << 2,
 } TuiKeyboardEnhancements;
 
-/* Render mode — declares how the runtime should paint each frame.
+/* Render mode — declares how the runtime should paint each frame, and
+ * WHICH SCREEN BUFFER the frame owns. This is the one declaration that
+ * decides the buffer; there is no separate alt-screen flag.
  *
  * TUI_RENDER_ALT_SCREEN: full-screen, alternate buffer (the classic
- *   TUI mode — runtime enters \033[?1049h, repaints from 1,1 each frame).
- * TUI_RENDER_INLINE: inline in the primary buffer — no alt screen,
+ *   TUI mode — the runtime enters \033[?1049h when the terminal is in
+ *   the primary buffer, repaints from 1,1 each frame).
+ * TUI_RENDER_INLINE: inline in the primary buffer — no alt screen; the
+ *   runtime exits the alternate buffer if the terminal is in one, then
  *   cursor-up + erase + repaint each frame (like Python's pyrepl). */
 typedef enum
 {
@@ -120,8 +124,7 @@ typedef struct TuiView
     DynamicBuffer *layer;
 
     /* Terminal-mode declarations. */
-    int alt_screen;                           /* 1 = use alternate screen (legacy) */
-    TuiRenderMode render_mode;                /* how to paint each frame (default: ALT_SCREEN) */
+    TuiRenderMode render_mode;                /* screen buffer + how each frame is painted (default: ALT_SCREEN) */
     TuiMouseMode mouse_mode;                  /* mouse tracking */
     TuiKeyboardEnhancements kbd_enhancements; /* keyboard protocol */
     int bracketed_paste;                      /* 1 = enable bracketed paste */

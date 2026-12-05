@@ -210,7 +210,6 @@ static void test_mode_steady_alt(void)
     cur.cur_cursor_visible = 1;
 
     TuiView v = view_basic(layer, TUI_RENDER_ALT_SCREEN, 1, 1, 1);
-    v.alt_screen = 1;
     v.mouse_mode = TUI_MOUSE_MODE_CELL_MOTION;
     v.kbd_enhancements = TUI_KBD_KITTY;
     v.bracketed_paste = 1;
@@ -248,7 +247,6 @@ static void test_alt_swap_forces_visibility(void)
     cur.cur_cursor_visible = 1;
 
     TuiView v = view_basic(layer, TUI_RENDER_ALT_SCREEN, 1, 1, 1);
-    v.alt_screen = 1;
 
     RuntimeFrame f = { 0 };
     f.view = v;
@@ -272,7 +270,6 @@ static void test_alt_swap_forces_visibility(void)
     TuiTermState cur2 = cur;
     RuntimeFrame f2 = f;
     f2.view = view_basic(layer, TUI_RENDER_ALT_SCREEN, 0, 0, 0);
-    f2.view.alt_screen = 1;
 
     TuiTermPlan plan2;
     plan_check(&cur2, &f2, &plan2);
@@ -283,8 +280,10 @@ static void test_alt_swap_forces_visibility(void)
     dynamic_buffer_destroy(layer);
 }
 
-/* Leaving the alt screen: TERM_ALT with a=0. */
-static void test_alt_exit(void)
+/* An inline frame while the terminal is in the alt buffer EXITS it:
+ * render_mode owns the screen, and the exit is a buffer swap with the
+ * swap's visibility semantics (end-visible forces the SHOW). */
+static void test_inline_exits_alt(void)
 {
     DynamicBuffer *layer = dynamic_buffer_create(64);
     dynamic_buffer_append_str(layer, "x");
@@ -294,8 +293,7 @@ static void test_alt_exit(void)
     cur.cur_cursor_visible = 1;
 
     RuntimeFrame f = { 0 };
-    f.view = view_basic(layer, TUI_RENDER_ALT_SCREEN, 1, 1, 1);
-    f.view.alt_screen = 0;
+    f.view = view_basic(layer, TUI_RENDER_INLINE, 1, 1, 1);
     f.content = dynamic_buffer_data(layer);
     f.content_len = dynamic_buffer_len(layer);
     f.term_width = 80;
@@ -305,7 +303,12 @@ static void test_alt_exit(void)
     plan_check(&cur, &f, &plan);
     assert(steps_with_kind(&plan, TERM_ALT) == 1);
     assert(plan.steps[find_step(&plan, TERM_ALT)].a == 0);
+    assert(find_step(&plan, TERM_ALT) < find_step(&plan, TERM_CONTENT));
     assert(plan.post.in_alt_screen == 0);
+    assert(plan.post.in_inline_mode == 1);
+    /* the swap forces the end-state byte even though the previous
+     * frame already ended visible */
+    assert(steps_with_kind(&plan, TERM_SHOW) == 1);
 
     dynamic_buffer_destroy(layer);
 }
@@ -558,7 +561,6 @@ static void test_alt_placement_abs(void)
 
     RuntimeFrame f = { 0 };
     f.view = view_basic(layer, TUI_RENDER_ALT_SCREEN, 12, 34, 1);
-    f.view.alt_screen = 1;
     f.content = dynamic_buffer_data(layer);
     f.content_len = dynamic_buffer_len(layer);
     f.term_width = 80;
@@ -585,7 +587,6 @@ static void test_alt_title_after_content(void)
     cur.cur_cursor_visible = 1;
 
     TuiView v = view_basic(layer, TUI_RENDER_ALT_SCREEN, 1, 1, 1);
-    v.alt_screen = 1;
     v.window_title = "nacre test";
 
     RuntimeFrame f = { 0 };
@@ -745,7 +746,7 @@ int main(void)
     test_visibility_show_after_place();
     test_mode_steady_alt();
     test_alt_swap_forces_visibility();
-    test_alt_exit();
+    test_inline_exits_alt();
     test_kbd_diff_inline();
     test_inline_shrink_wipes_stale();
     test_inline_screen_clamp();

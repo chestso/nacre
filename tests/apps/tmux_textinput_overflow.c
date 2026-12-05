@@ -115,7 +115,7 @@ static TuiView app_view(const TuiModel *m, DynamicBuffer *out)
     v.cursor = tui_textinput_cursor_pos(a->ti);
 
     if (a->opts.alt) {
-        v.alt_screen = 1;
+
     } else {
         v.render_mode = TUI_RENDER_INLINE;
         v.bracketed_paste = 1;

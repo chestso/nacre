@@ -2378,17 +2378,6 @@ static void test_view_can_set_inline_mode(void)
     dynamic_buffer_destroy(buf);
 }
 
-static void test_alt_screen_backward_compat(void)
-{
-    /* Existing code that sets v.alt_screen = 1 should still work.
-     * The default render_mode is ALT_SCREEN (0), which matches. */
-    DynamicBuffer *buf = dynamic_buffer_create(0);
-    TuiView v = tui_view_default(buf);
-    v.alt_screen = 1;
-    assert(v.render_mode == TUI_RENDER_ALT_SCREEN);
-    dynamic_buffer_destroy(buf);
-}
-
 #ifndef _WIN32
 static void test_flush_emits_cursor_when_visible(void)
 {
@@ -2451,27 +2440,28 @@ static void test_flush_alt_screen_transition(void)
     TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
     assert(rt != NULL);
 
-    /* Frame 1: alt_screen=1 → ENTER_ALT_SCREEN emitted. */
+    /* Frame 1: ALT_SCREEN render mode (the default) with the terminal
+     * in the primary buffer → ENTER_ALT_SCREEN emitted. */
     reset_view_stub();
-    s_view_to_return.alt_screen = 1;
     tui_runtime_flush(rt);
     fflush(fp);
     size_t pos1 = ftell(fp);
     assert(strstr(outbuf, ANSI_ENTER_ALT_SCREEN) != NULL);
     assert(rt->term.in_alt_screen == 1);
 
-    /* Frame 2: alt_screen=1 again → no transition, no enter sequence. */
+    /* Frame 2: same declaration → no transition, no enter sequence. */
     reset_view_stub();
-    s_view_to_return.alt_screen = 1;
     tui_runtime_flush(rt);
     fflush(fp);
     /* The string after pos1 must NOT contain another ENTER_ALT_SCREEN */
     assert(strstr(outbuf + pos1, ANSI_ENTER_ALT_SCREEN) == NULL);
 
-    /* Frame 3: alt_screen=0 → EXIT_ALT_SCREEN emitted. */
+    /* Frame 3: an INLINE frame → EXIT_ALT_SCREEN emitted (render_mode
+     * owns the screen; an inline frame never paints into the alt
+     * buffer). */
     size_t pos2 = ftell(fp);
     reset_view_stub();
-    s_view_to_return.alt_screen = 0;
+    s_view_to_return.render_mode = TUI_RENDER_INLINE;
     tui_runtime_flush(rt);
     fflush(fp);
     assert(strstr(outbuf + pos2, ANSI_EXIT_ALT_SCREEN) != NULL);
@@ -4023,9 +4013,11 @@ static void test_flush_cursor_alt_swap_reestablishes(void)
 
     char buf[8192];
 
-    /* Frame 1 (primary buffer, cursor visible): one SHOW, no HIDE. */
+    /* Frame 1 (inline, primary buffer, cursor visible): one SHOW, no
+     * HIDE. */
     reset_view_stub();
     s_view_content = "x\r\n";
+    s_view_to_return.render_mode = TUI_RENDER_INLINE;
     s_view_to_return.cursor = tui_cursor_at(3, 4);
     long end0 = out_end(out);
     tui_runtime_flush(rt);
@@ -4034,12 +4026,12 @@ static void test_flush_cursor_alt_swap_reestablishes(void)
     assert(kbd_count(seg, ANSI_HIDE_CURSOR) == 0);
     assert(kbd_count(seg, ANSI_SHOW_CURSOR) == 1);
 
-    /* Frame 2 enters the alt screen: the swap clears the tracked
-     * visibility, and the frame re-establishes it — one SHOW in this
-     * frame's bytes, still no HIDE. */
+    /* Frame 2 switches to the alt screen (an ALT_SCREEN frame with the
+     * terminal in the primary buffer): the swap restores a visibility
+     * nacre never set, so the frame re-establishes it — one SHOW in
+     * this frame's bytes, still no HIDE. */
     reset_view_stub();
     s_view_content = "x\r\n";
-    s_view_to_return.alt_screen = 1;
     s_view_to_return.cursor = tui_cursor_at(3, 4);
     tui_runtime_flush(rt);
     long end2 = out_end(out);
@@ -4052,7 +4044,6 @@ static void test_flush_cursor_alt_swap_reestablishes(void)
     /* Frame 3, same declaration: no visibility bytes at all. */
     reset_view_stub();
     s_view_content = "x\r\n";
-    s_view_to_return.alt_screen = 1;
     s_view_to_return.cursor = tui_cursor_at(3, 4);
     tui_runtime_flush(rt);
     seg = kbd_capture(out, buf, sizeof(buf)) + end2;
@@ -4412,7 +4403,6 @@ int main(void)
     /* TuiRenderMode tests (cross-platform — no fmemopen needed) */
     RUN_TEST(test_view_default_render_mode_alt_screen);
     RUN_TEST(test_view_can_set_inline_mode);
-    RUN_TEST(test_alt_screen_backward_compat);
 
     /* TuiView / flush tests (require fmemopen — POSIX only) */
 #ifndef _WIN32

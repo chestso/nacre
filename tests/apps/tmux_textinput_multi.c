@@ -57,7 +57,6 @@ static TuiView app_view(const TuiModel *m, DynamicBuffer *out)
     const App *a = (const App *)m;
     tui_textinput_view(a->ti, out);
     TuiView v = tui_view_default(out);
-    v.alt_screen = 1;
     v.cursor = tui_textinput_cursor_pos(a->ti);
     return v;
 }

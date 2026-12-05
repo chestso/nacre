@@ -140,7 +140,6 @@ static TuiView app_view(const TuiModel *m, DynamicBuffer *out)
                                  a->focus_idx == 0 ? "[INPUT]" : "[VIEW]");
 
     TuiView v = tui_view_default(out);
-    v.alt_screen = 1;
     v.cursor = a->focus_idx == 0 ? tui_textinput_cursor_pos(a->ti)
                                  : tui_viewport_cursor_pos(a->vp);
     return v;

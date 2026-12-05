@@ -97,15 +97,27 @@ int tui_inline_reflow_extent(const char *bytes, size_t len, int new_width,
 
 /* --- The two screen-buffer branches --------------------------------- */
 
-/* Inline mode: no alt screen, no mouse (the old paint answered the
- * keyboard protocol and bracketed paste here — an inline app is exactly
- * the shape that wants Shift+Enter and an unambiguous Esc — and left
- * the alt/mouse declarations alone; faithful). */
+/* Inline mode: the PRIMARY buffer (an inline frame while the terminal
+ * is in the alt buffer exits it — render_mode owns the screen). No
+ * mouse; the keyboard protocol is independent of the screen buffer, so
+ * it is answered here (an inline app is exactly the shape that wants
+ * Shift+Enter and an unambiguous Esc). */
 static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
                         TuiTermPlan *plan)
 {
     TuiTermState *post = &plan->post;
     const TuiView *v = &frame->view;
+
+    /* An inline frame owns the primary buffer. The exit is a buffer
+     * swap, so the frame's end-state visibility byte is forced, and
+     * post's visibility is unknown in the new buffer when the frame
+     * ends hidden (the swap semantics of plan_alt, mirrored). */
+    int swapped = 0;
+    if (cur->in_alt_screen) {
+        plan_push(plan, TERM_ALT, 0, 0);
+        post->in_alt_screen = 0;
+        swapped = 1;
+    }
 
     post->in_inline_mode = 1;
 
@@ -205,13 +217,15 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
         plan_push(plan, TERM_PLACE_INLINE, up > 0 ? up : 0,
                   v->cursor.col > 1 ? v->cursor.col - 1 : 0);
         post->inline_cursor_row = cursor_row_in_content;
-        if (cur->cur_cursor_visible != 1)
+        if ((swapped ? -1 : cur->cur_cursor_visible) != 1)
             plan_push(plan, TERM_SHOW, 0, 0);
         post->cur_cursor_visible = 1;
     } else {
-        /* Cursor hidden — stays at end of last line */
+        /* Cursor hidden — stays at end of last line. After a swap the
+         * NEW buffer's visibility is unknown: post stays -1 until a
+         * later frame establishes it. */
         post->inline_cursor_row = line_count - 1;
-        post->cur_cursor_visible = 0;
+        post->cur_cursor_visible = swapped ? -1 : 0;
     }
 
     /* Remember this frame's bytes and the width they were painted at,
@@ -237,10 +251,15 @@ static void plan_alt(const TuiTermState *cur, const RuntimeFrame *frame,
     plan->forget_frame = 1;
     post->inline_last_width = 0;
 
+    /* The alt branch owns the alternate buffer: enter it when the
+     * terminal is still in the primary one. A buffer swap restores a
+     * cursor visibility the runtime never set, so the frame's end-state
+     * visibility byte is forced (post carries -1 until the next frame
+     * establishes it). */
     int swapped = 0;
-    if (v->alt_screen != cur->in_alt_screen) {
-        plan_push(plan, TERM_ALT, v->alt_screen ? 1 : 0, 0);
-        post->in_alt_screen = v->alt_screen;
+    if (!cur->in_alt_screen) {
+        plan_push(plan, TERM_ALT, 1, 0);
+        post->in_alt_screen = 1;
         swapped = 1;
     }
     if (v->mouse_mode != cur->cur_mouse_mode) {
