@@ -12,8 +12,8 @@ state → output bytes.
 
 ## Core types
 
-| Type             | File                            | Role                                                            |
-| ---------------- | ------------------------------- | --------------------------------------------------------------- |
+| Type             | File                             | Role                                                            |
+| ---------------- | -------------------------------- | --------------------------------------------------------------- |
 | `TuiMsg`         | `include/nacre/msg.h`            | Tagged union (enum + union) for events                          |
 | `TuiCmd`         | `include/nacre/cmd.h`            | Tagged union for side effects                                   |
 | `TuiComponent`   | `include/nacre/component.h`      | Virtual function table: init/update/view/free                   |

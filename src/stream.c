@@ -1107,7 +1107,7 @@ static void image_write_kitty(TuiRowSink *s, const TuiImageSpec *spec)
         dynamic_buffer_append(s->buf, head, (size_t)hl);
         char b64[NACRE_BASE64_ENCODED_LEN(IMG_KITTY_CHUNK_RAW)];
         size_t enc = nacre_base64_encode(spec->data + off, take, b64,
-                                        sizeof(b64));
+                                         sizeof(b64));
         if (enc)
             dynamic_buffer_append(s->buf, b64, enc);
         dynamic_buffer_append_str(s->buf, "\x1b\\");
