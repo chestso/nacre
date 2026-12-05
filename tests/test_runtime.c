@@ -4018,8 +4018,8 @@ static void test_paint_delivery_through_a_pipe(void)
     tui_runtime_flush(rt);
     assert(rt->out_write_count - before == 1);
 
-    size_t total = strlen(big);
-    size_t want_x = total - 2; /* content, minus its trailing \r\n */
+    size_t total = strlen(big) + 1; /* +1: the plan's row-0 anchor CR */
+    size_t want_x = total - 2;      /* the anchor, the x run, then \r\n */
     size_t got = 0;
     char sink[4096];
     while (got < total) {
@@ -4031,7 +4031,9 @@ static void test_paint_delivery_through_a_pipe(void)
         assert(r > 0);
         for (int i = 0; i < r && got < total; i++, got++) {
             unsigned char c = (unsigned char)sink[i];
-            if (got < want_x)
+            if (got == 0)
+                assert(c == '\r'); /* the plan's anchor, not content */
+            else if (got < want_x)
                 assert(c == 'x');
         }
     }

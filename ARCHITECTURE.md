@@ -185,6 +185,14 @@ them with stack structs — no runtime, no terminal:
 - no plan carries both `TERM_HIDE` and `TERM_SHOW` (the ConPTY strobe);
 - mode steps precede `TERM_CONTENT`; `TERM_HIDE` precedes content;
   `TERM_SHOW` follows the frame's placement; the title follows content;
+- an inline plan's `TERM_CONTENT` is immediately preceded by
+  `TERM_CR` when it carries bytes: row 0's column-0 return is the
+  plan's — the geometry ends on the frame's top row at an unknown
+  column (the previous frame's cursor column, a cold start, a buffer
+  swap), so inline content begins at column 0 and never opens its own
+  row (a view that still emits a leading `\r` is an idempotent
+  leftover, not a contract). An empty frame anchors nothing: it has
+  nothing to land, and the commit seam owns the screen in that state;
 - steady declarations emit nothing at all.
 
 `render_mode` is the one declaration that decides the screen buffer

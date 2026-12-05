@@ -19,7 +19,11 @@
  *   - a frame that ends hidden carries TERM_HIDE before its content and
  *     a frame that ends visible carries TERM_SHOW after its placement —
  *     never both in one plan (the hide/show pair a splitting transport
- *     turns into a visible strobe; see the Paint section of runtime.c).
+ *     turns into a visible strobe; see the Paint section of runtime.c);
+ *   - an inline plan's TERM_CONTENT is immediately preceded by
+ *     TERM_CR when it carries bytes: row 0's column-0 return is the
+ *     plan's, never the content's (an empty frame anchors nothing —
+ *     it has nothing to land, and the commit seam owns the screen).
  *
  * Internal to nacre (not installed): tests include this header via the
  * src/ include path. Like fit.h, these are building blocks, not API.

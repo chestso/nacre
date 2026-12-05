@@ -140,7 +140,8 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
      * otherwise the cursor-up lands inside the reflowed frame and its
      * top rows are stranded (the duplicated status line). The old
      * frame's extent comes from its recorded bytes, not the stale row
-     * count, and the erase leaves the cursor at frame row 0, col 0. */
+     * count; the erase ends on the frame's top row — the anchor CR
+     * before the content owns column 0. */
     int reflow = frame->term_width != cur->inline_last_width &&
                  cur->inline_last_frame != NULL &&
                  dynamic_buffer_len(cur->inline_last_frame) > 0;
@@ -159,7 +160,6 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
             plan_push(plan, TERM_WIPE_ROWS, phys_total, 0);
             if (phys_total > 1)
                 plan_push(plan, TERM_UP, phys_total - 1, 0);
-            plan_push(plan, TERM_CR, 0, 0);
         }
     } else {
         /* Move cursor up to where the previous frame's content started.
@@ -192,10 +192,20 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
         }
     }
 
-    /* Content. The first row's leading \r is the component's (see
-     * TuiView): the cursor-up above lands at the PREVIOUS frame's
-     * cursor column, and the new frame's row 0 returns to column 0
-     * itself. */
+    /* Row 0's column-0 return is the RUNTIME's. The geometry above ends
+     * on the frame's top row at an UNKNOWN column — the previous
+     * frame's cursor column, or wherever a cold start or a buffer swap
+     * left the caret — so the plan anchors to column 0 itself, the
+     * instant before the first content byte lands. A frame with no
+     * content bytes anchors nothing: an empty frame is the "nothing to
+     * say" case (the commit seam owns the screen), a stray byte on its
+     * baseline row would be geometry for nothing, and a visible
+     * cursor's placement owns its own column return. Inline content
+     * begins at column 0 and never opens its own row; a view that
+     * still emits a leading \r is an idempotent leftover, not a
+     * contract. */
+    if (frame->content_len > 0)
+        plan_push(plan, TERM_CR, 0, 0);
     plan_push(plan, TERM_CONTENT, 0, 0);
 
     /* The window title follows the content, as in the alt branch: a

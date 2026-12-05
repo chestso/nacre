@@ -8,6 +8,9 @@
  *   - no plan carries both TERM_HIDE and TERM_SHOW (the ConPTY strobe);
  *   - mode steps precede TERM_CONTENT;
  *   - TERM_HIDE precedes content, TERM_SHOW follows placement;
+ *   - an inline plan's TERM_CONTENT is immediately preceded by TERM_CR
+ *     when it carries bytes (row 0's column-0 return is the plan's,
+ *     never the content's; an empty frame anchors nothing);
  *   - steady declarations emit nothing at all.
  *
  * The byte translation itself is guarded by the runtime's flush tests
@@ -88,6 +91,15 @@ static void plan_check(const TuiTermState *cur, const RuntimeFrame *frame,
         if (k == TERM_TITLE)
             assert(i > content);
     }
+
+    /* The inline anchor: row 0's column-0 return is a runtime step,
+     * never the content's bytes. A frame with no content anchors
+     * nothing — an empty frame has nothing to land, and the commit
+     * seam owns the screen; alt frames position rows inside their
+     * content or absolutely after it. */
+    if (frame->view.render_mode == TUI_RENDER_INLINE &&
+        frame->content_len > 0)
+        assert(content > 0 && out->steps[content - 1].kind == TERM_CR);
 }
 
 /* --- cursor visibility edges ---------------------------------------- */
@@ -408,7 +420,10 @@ static void test_inline_screen_clamp(void)
     plan_check(&cur, &f, &plan);
     assert(steps_with_kind(&plan, TERM_UP) == 1);
     assert(step_a(&plan, find_step(&plan, TERM_UP)) == 23);
-    assert(steps_with_kind(&plan, TERM_CR) >= 1);
+    /* Two CRs: the clamp path's own (it positions the ED's row erase at
+     * column 0) and the anchor before the content — idempotent there,
+     * column 0 twice leaves nothing to observe. */
+    assert(steps_with_kind(&plan, TERM_CR) == 2);
     assert(steps_with_kind(&plan, TERM_ED) == 1);
     assert(find_step(&plan, TERM_CR) < find_step(&plan, TERM_ED));
     assert(find_step(&plan, TERM_ED) < find_step(&plan, TERM_CONTENT));
@@ -421,7 +436,9 @@ static void test_inline_screen_clamp(void)
 /* A width change with a recorded frame: the reflow walk decides the
  * erase. "abc" painted at width 10 re-wraps to 2 physical rows at
  * width 2; with the cursor on logical row 0 the plan is
- * WIPE_ROWS(2), UP(1), CR. */
+ * WIPE_ROWS(2), UP(1), then the anchor CR before the content —
+ * WIPE_ROWS already ends at column 0, so the reflow path's own CR
+ * is folded into the anchor. */
 static void test_inline_reflow_erase(void)
 {
     DynamicBuffer *frame_bytes = dynamic_buffer_create(16);
@@ -451,6 +468,8 @@ static void test_inline_reflow_erase(void)
     assert(step_a(&plan, find_step(&plan, TERM_UP)) == 1);
     assert(find_step(&plan, TERM_WIPE_ROWS) < find_step(&plan, TERM_UP));
     assert(find_step(&plan, TERM_UP) < find_step(&plan, TERM_CR));
+    /* the one CR is the anchor (the reflow path's own is folded in) */
+    assert(steps_with_kind(&plan, TERM_CR) == 1);
     assert(steps_with_kind(&plan, TERM_WIPE_STALE) == 0);
     assert(plan.record_frame == 1);
     assert(plan.post.inline_last_width == 2);
@@ -516,6 +535,75 @@ static void test_reflow_extent(void)
     /* the screen clamp: 3 physical rows, cursor on the last, 2-row screen */
     assert(tui_inline_reflow_extent("ab\ncd\nef", 8, 2, 2, 1, 2, &total) == 1);
     assert(total == 2);
+}
+
+/* --- the inline templates, as data ----------------------------------- */
+
+/* The steady template: a same-extent repaint of a 3-row frame is
+ * exactly the cursor-up, the anchor CR, the content, and the cursor
+ * placement — the shape every normal inline frame takes. The golden
+ * the executor's byte translation has to keep faithful. */
+static void test_inline_steady_template(void)
+{
+    DynamicBuffer *layer = dynamic_buffer_create(64);
+    dynamic_buffer_append_str(layer, "one\r\ntwo\r\nthree");
+
+    TuiTermState cur = { 0 };
+    cur.inline_lines_rendered = 3;
+    cur.inline_cursor_row = 2;
+    cur.cur_cursor_visible = 1;
+
+    RuntimeFrame f = { 0 };
+    f.view = view_basic(layer, TUI_RENDER_INLINE, 1, 1, 1);
+    f.content = dynamic_buffer_data(layer);
+    f.content_len = dynamic_buffer_len(layer);
+    f.term_width = 80;
+    f.term_height = 24;
+
+    TuiTermPlan plan;
+    plan_check(&cur, &f, &plan);
+    assert(plan.step_count == 4);
+    assert(plan.steps[0].kind == TERM_UP && plan.steps[0].a == 2);
+    assert(plan.steps[1].kind == TERM_CR);
+    assert(plan.steps[2].kind == TERM_CONTENT);
+    assert(plan.steps[3].kind == TERM_PLACE_INLINE);
+    assert(plan.steps[3].a == 2 && plan.steps[3].b == 0);
+    assert(steps_with_kind(&plan, TERM_SHOW) == 0);
+
+    dynamic_buffer_destroy(layer);
+}
+
+/* The cold frame: no inline extent yet (the tracked state a fresh
+ * runtime carries — visibility 1, nothing drawn), so there is no
+ * cursor-up and no stale wipe: the anchor CR, the content, the
+ * placement. This is the frame where the component's own leading \r
+ * was most load-bearing — the startup cursor column is unknown. */
+static void test_inline_cold_frame_template(void)
+{
+    DynamicBuffer *layer = dynamic_buffer_create(64);
+    dynamic_buffer_append_str(layer, "hi");
+
+    TuiTermState cur = { 0 };
+    cur.cur_cursor_visible = 1;
+
+    RuntimeFrame f = { 0 };
+    f.view = view_basic(layer, TUI_RENDER_INLINE, 1, 3, 1);
+    f.content = dynamic_buffer_data(layer);
+    f.content_len = dynamic_buffer_len(layer);
+    f.term_width = 80;
+    f.term_height = 24;
+
+    TuiTermPlan plan;
+    plan_check(&cur, &f, &plan);
+    assert(plan.step_count == 3);
+    assert(plan.steps[0].kind == TERM_CR);
+    assert(plan.steps[1].kind == TERM_CONTENT);
+    assert(plan.steps[2].kind == TERM_PLACE_INLINE);
+    assert(plan.steps[2].b == 2); /* forward to column 3 */
+    assert(steps_with_kind(&plan, TERM_UP) == 0);
+    assert(steps_with_kind(&plan, TERM_SHOW) == 0);
+
+    dynamic_buffer_destroy(layer);
 }
 
 /* --- placement, title, probe ------------------------------------------ */
@@ -746,7 +834,9 @@ static void test_plan_capacity(void)
 }
 
 /* Empty content: no lines, the cursor row is -1 (the paint's own
- * convention for "nothing drawn yet"). */
+ * convention for "nothing drawn yet") — and no anchor: a frame with
+ * nothing to land emits nothing of its own (the commit seam owns the
+ * screen in this state). */
 static void test_inline_empty_content(void)
 {
     DynamicBuffer *layer = dynamic_buffer_create(64);
@@ -766,6 +856,7 @@ static void test_inline_empty_content(void)
     assert(plan.post.inline_lines_rendered == 0);
     assert(plan.post.inline_cursor_row == -1);
     assert(plan.record_frame == 1);
+    assert(steps_with_kind(&plan, TERM_CR) == 0);
 
     dynamic_buffer_destroy(layer);
 }
@@ -785,6 +876,8 @@ int main(void)
     test_inline_reflow_erase();
     test_inline_no_reflow_same_width();
     test_reflow_extent();
+    test_inline_steady_template();
+    test_inline_cold_frame_template();
     test_inline_placement();
     test_alt_placement_abs();
     test_alt_title_after_content();
@@ -793,6 +886,6 @@ int main(void)
     test_post_is_total();
     test_plan_capacity();
     test_inline_empty_content();
-    printf("test_reconcile: all %d cases passed\n", 21);
+    printf("test_reconcile: all %d cases passed\n", 23);
     return 0;
 }
