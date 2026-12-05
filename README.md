@@ -68,7 +68,7 @@ flowchart LR
     Update --> Cmd[Cmd]
     Model --> View["view(Model)"]
     View --> TV["TuiView<br/>(content + cursor + mode flags)"]
-    TV --> Reconcile["reconcile against<br/>tracked terminal state"]
+    TV --> Reconcile["reconcile + plan<br/>against tracked terminal state"]
     Reconcile --> Output([Output bytes])
     Cmd --> Exec[execute]
     Exec -. callback Msg .-> Msg
@@ -241,20 +241,21 @@ desired terminal state for the frame:
 ```c
 typedef struct TuiView {
   DynamicBuffer *layer;                     /* Rendered content (== out) */
-  int alt_screen;                            /* 1 = alternate screen (legacy) */
-  TuiRenderMode render_mode;                 /* ALT_SCREEN (default) or INLINE */
-  TuiMouseMode mouse_mode;                   /* NONE / CELL_MOTION / ALL_MOTION */
-  TuiKeyboardEnhancements kbd_enhancements;  /* Kitty keyboard protocol bitmask */  int report_focus;                          /* 1 = enable focus events */
-  int bracketed_paste;                       /* 1 = enable bracketed paste */
-  const char *window_title;                  /* NULL = leave alone */
-  TuiCursor cursor;                          /* visible=0 = hidden */
+  TuiRenderMode render_mode;                /* ALT_SCREEN (default) or INLINE */
+  TuiMouseMode mouse_mode;                  /* NONE / CELL_MOTION / ALL_MOTION */
+  TuiKeyboardEnhancements kbd_enhancements; /* Kitty keyboard protocol bitmask */
+  int bracketed_paste;                      /* 1 = enable bracketed paste */
+  const char *window_title;                 /* NULL = leave alone */
+  TuiCursor cursor;                         /* visible=0 = hidden */
 } TuiView;
 ```
 
-`TuiRenderMode` is an enum: `TUI_RENDER_ALT_SCREEN` (0, default — full-screen
-TUI in the alternate buffer) or `TUI_RENDER_INLINE` (renders in the primary
-buffer with cursor-up repaint). The `alt_screen` field is kept for backward
-compatibility; new code should use `render_mode`.
+`TuiRenderMode` is an enum, and it is the one declaration that decides the
+screen buffer: `TUI_RENDER_ALT_SCREEN` (0, default — full-screen TUI; the
+runtime enters the alternate buffer when the terminal is in the primary
+one) or `TUI_RENDER_INLINE` (renders in the primary buffer with cursor-up
+repaint; the runtime exits the alternate buffer if the terminal is in
+one).
 
 `TuiKeyboardEnhancements` is a bitmask of the kitty protocol's progressive
 enhancement flags — `TUI_KBD_KITTY` (1, disambiguate escape codes: Esc,

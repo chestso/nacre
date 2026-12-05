@@ -8,7 +8,7 @@ How nacre works internally. Build, testing and convention detail lives in
 Unidirectional data flow: Input bytes → `TuiMsg` → `update(Model, Msg)` →
 mutates Model + returns `TuiCmd` → `view(Model)` → `TuiView` (content +
 terminal-mode declarations) → runtime reconciles against tracked terminal
-state → output bytes.
+state, plans the transitions, executes them → output bytes.
 
 ## Core types
 
@@ -138,6 +138,71 @@ implemented in the parent's `update()`.
   `tui_runtime_wakeup_fd()` to your `select()`/`poll()` set and call
   `tui_runtime_drain()` when readable.
 
+## The frame: reconcile → plan → execute
+
+A flush is four steps inside one paint (the delivery transaction —
+see the Paint section of `src/runtime.c` and § Streaming transcript):
+
+```
+tui_runtime_flush = paint_begin
+  → runtime_reconcile()      commit pass · view() · probe  — the frame's MEANING
+  → tui_term_plan()          (TuiTermState, frame) → transitions + post-state
+  → runtime_execute_plan()   transitions → bytes; post-state applied wholesale
+  → paint_end                the ONE delivery
+```
+
+**Reconcile decides, the paint obeys.** Nothing after the planner runs
+decides anything; no decision is made after the first staged byte.
+
+- **`TuiTermState`** (`runtime.h`) is the named terminal model the
+  runtime tracks (`TuiRuntime.term`): the screen buffer and inline-mode
+  flags, the pushed input modes, cursor visibility, and the inline
+  frame's geometry (extent, cursor row, the reflow-evidence buffer, the
+  partial transcript row). It is the diff base every frame is planned
+  against, and it keeps what the last paint left — never what the next
+  frame wants.
+- **`tui_term_plan()`** (`src/reconcile.c`, internal) is a PURE function
+  of the tracked state plus the reconciled frame: it writes an ordered
+  list of `TuiTermStep` transitions (a fixed array, no allocation) plus
+  a FULL `post` state — full, not a delta, so every new tracked field
+  must go through the planner. The mode diffs, the inline row
+  arithmetic (cursor-up clamp, stale-row wipe, the reflow walk), and
+  the cursor-visibility edges all live here. Buffer swaps (alt enter,
+  alt exit) carry their own rule: the frame's end-state visibility
+  byte is forced, and post's visibility is unknown in the new buffer
+  until a frame establishes it.
+- **`runtime_execute_plan()`** is mechanical: each step kind has a fixed,
+  total byte translation — formatting only, no arithmetic. Steps emit;
+  the executor's last act applies `post` wholesale (before the record op
+  — the record may create the evidence buffer post still sees as NULL).
+  The undo side of a transition (mouse-disable, keyboard-pop) reads the
+  still-unapplied tracked state by construction.
+
+The ordering rules that used to be call-site discipline in the paint are
+assertable properties of the plan, and `tests/test_reconcile.c` asserts
+them with stack structs — no runtime, no terminal:
+
+- no plan carries both `TERM_HIDE` and `TERM_SHOW` (the ConPTY strobe);
+- mode steps precede `TERM_CONTENT`; `TERM_HIDE` precedes content;
+  `TERM_SHOW` follows the frame's placement; the title follows content;
+- steady declarations emit nothing at all.
+
+`render_mode` is the one declaration that decides the screen buffer
+(`TUI_RENDER_ALT_SCREEN` enters the alternate buffer; `TUI_RENDER_INLINE`
+exits it). There is no separate alt-screen flag: the two spellings'
+mixed states painted inline frames into the alt buffer and
+absolute-positioned frames into the primary one. Every frame recomputes
+`in_inline_mode` from the declaration, so a mid-life switch leaves
+`stop()` on the right teardown path.
+
+What the planner does NOT do: per-cell content diffing (content paints
+whole; the row-incremental domain is the transcript seam's), lifecycle
+protocols (`stop()`, `finish_inline()`, `clear_inline()`,
+`transcript_write()` are geometry-atomic emitters with their own
+baselines, not frame diffs), and capability gating beyond the probe
+query — when a gated step appears, the profile rides the frame and the
+gate is a planner condition the executor never learns about.
+
 ## TuiRuntimeConfig callbacks
 
 Subscriptions in nacre are config-struct callbacks set once at startup, not
@@ -202,7 +267,8 @@ staged in one update reach the scrollback through ONE
 only wiring; apps never call the seam. That commit pass is the first
 half of the runtime's **reconcile step** — what a flush decides before
 it emits (commit pass, `view()`, capability probe) — followed by the
-**paint** that emits and delivers it; see the delivery note below.
+**plan** (`tui_term_plan`, § The frame) and the executor that emits and
+delivers it; see the delivery note below.
 
 **Two atomicities, named separately — collapsing them is how the caret bug
 shipped (fixed 2026-10-19):**

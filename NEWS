@@ -4,6 +4,50 @@ nacre NEWS
 Unreleased
 ----------
 
+runtime: reconcile decides, the paint obeys
+
+  A flush is now paint_begin → reconcile → plan → execute → paint_end.
+  The reconcile step stages the frame's meaning (the transcript commit
+  pass, view(), the capability probe); tui_term_plan() turns the
+  tracked terminal state plus that frame into an ordered list of
+  transitions plus the FULL next state — a pure function, emitting and
+  mutating nothing; the executor serializes the steps mechanically and
+  applies the next state wholesale. The scattered tracked fields live in
+  one named struct now, TuiTermState (TuiRuntime.term), and the paint's
+  old interleaved decide-while-emitting code (mode diffs, inline row
+  arithmetic, the reflow erase walk, cursor-visibility edges) is gone.
+
+  The ordering rules that used to be call-site discipline are asserted
+  as data by the new tests/test_reconcile.c, driven with stack structs
+  and no terminal: no plan carries both a cursor hide and a show (the
+  ConPTY strobe), mode steps precede content, a show follows its
+  placement, steady declarations emit nothing. Emitted bytes are
+  unchanged; the delivery transaction (one write per paint) is
+  untouched.
+
+view: render_mode owns the screen buffer, alt_screen is deleted
+
+  TuiView carried two spellings of one choice — alt_screen said which
+  buffer, render_mode said how — and their mixed states were silently
+  wrong: ALT_SCREEN frames with alt_screen=0 painted absolute-positioned
+  frames into the primary buffer, and an INLINE frame while the
+  terminal sat in the alt buffer painted cursor-up frames INTO it.
+  render_mode is now the one declaration that decides the buffer: an
+  ALT_SCREEN frame enters the alternate buffer, an INLINE frame exits
+  it. A view that declares nothing gets the documented default (the
+  alternate buffer) instead of the accidental hybrid. The window title
+  is mode-independent along the way — an inline app that sets one gets
+  it instead of silent loss.
+
+runtime: a mid-life mode switch lands on the right teardown path
+
+  in_inline_mode was set by inline frames and cleared only by stop(),
+  so an app that switched from inline frames to alt frames kept the
+  flag and stop() then took the inline teardown — no alt-buffer exit, a
+  stray \r\n into the alt screen, no saved-cursor restore. Every frame
+  now recomputes the flag from its declaration, and the regression
+  test drives the whole lifecycle: inline frame, alt frame, stop().
+
 textinput: M-w saves the region to the kill ring
 
   M-w was a copy that reported the region to the clipboard hook but

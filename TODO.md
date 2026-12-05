@@ -72,16 +72,26 @@ Diagnosis and the residual work: a Windows pseudoconsole harness that logs
 `ReadFile` boundaries (nothing in CI can see the caret). The rationale is
 in the Paint section of `src/runtime.c`.
 
-## Reconciliation architecture (step 1 landed, step 2 open)
+## Reconciliation architecture (landed; one follow-up open)
 
-`tui_runtime_flush()` is now `paint_begin → runtime_reconcile() →
-runtime_paint() → paint_end`: the reconcile step decides the frame's meaning
-(commit pass, `view()`, capability probe) before a byte leaves, and the paint
-emits + delivers it. The mode/cursor diffs are still computed _while_
-emitting — the next step is to make reconcile produce a real terminal-state
-plan (transitions, capability gating, per-row placement) that the paint
-executes mechanically, so "reconcile" is a pure function of (model, tracked
-state) that tests can call on its own.
+`tui_runtime_flush()` is `paint_begin → reconcile → plan → execute →
+paint_end`: the reconcile step decides the frame's meaning (commit pass,
+`view()`, capability probe), `tui_term_plan()` is a pure function of
+(tracked `TuiTermState`, frame) producing the terminal transitions plus
+the next state, and the executor serializes them mechanically. The
+ordering invariants (no hide/show pair, modes before content, show after
+placement) are asserted as data by `tests/test_reconcile.c`. See
+ARCHITECTURE.md § The frame.
+
+Remaining sharp edge: **inline views own their first row's leading `\r`.**
+The plan's cursor-up lands the cursor at the PREVIOUS frame's cursor
+column, and a frame is column-correct only because every component's
+inline view begins row 0 with `\r` (textinput, statusline). The runtime
+should own that framing byte — prepend the CR itself (or place to
+column 0) and drop the per-component contract; the `TERM_CONTENT` step
+is where the change lands. Nobody but the in-tree components emits
+inline content today, so the fix is free until a third consumer writes
+an inline view.
 
 ## Streaming transcript (step 3+)
 
