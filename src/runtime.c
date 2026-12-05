@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "stream_internal.h"
+#include "reconcile.h"
 #include "terminal_profile_internal.h"
 #include "width_internal.h"
 
@@ -479,50 +480,6 @@ static int kbd_wire_flags(TuiKeyboardEnhancements k)
     return flags;
 }
 
-/* Reconcile the terminal's pushed flag set with the declared mask: pop
- * the previous entry (when there was one), push the new. One pop per
- * push, so the terminal's stack is left as we found it. */
-static void runtime_reconcile_kbd(TuiRuntime *runtime,
-                                  TuiKeyboardEnhancements declared)
-{
-    if (declared == runtime->term.cur_kbd_enhancements)
-        return;
-    if (kbd_wire_flags(runtime->term.cur_kbd_enhancements) != 0)
-        runtime_emit_str(runtime, ANSI_DISABLE_KITTY_KBD);
-    char push[ANSI_KBD_PUSH_BUFSIZE];
-    ansi_format_kbd_push(push, sizeof(push), kbd_wire_flags(declared));
-    if (push[0] != '\0')
-        runtime_emit_str(runtime, push);
-    runtime->term.cur_kbd_enhancements = declared;
-}
-
-/* Reconcile the terminal's cursor visibility toward `visible`, emitting the
- * one mode byte a CHANGE needs — and nothing at all when the terminal
- * already has it. A tracked state of -1 (not established) makes the next
- * frame emit its byte explicitly.
- *
- * Why edge-triggered rather than a hide/show pair around every paint: a
- * transport can split one logical frame's bytes across several deliveries
- * (ConPTY re-renders the child's output and flushes on its own schedule),
- * and a frame whose hide lands in one delivery with its show in the next
- * reaches the emulator as a cursor that vanishes at the repaint cadence —
- * a strobe that cannot appear on a byte-atomic PTY, where the pair parses
- * inside one frame. Steady declarations (nevermore's cursor staying on
- * while its spinner repaints at 10 Hz) therefore emit ZERO visibility
- * bytes per frame, leaving no pair to tear.
- *
- * Call sites give the transaction its ordering: a frame that ENDS hidden
- * reconciles to 0 before any content moves the caret; a frame that ends
- * visible reconciles to 1 only after its cursor placement. */
-static void runtime_reconcile_cursor(TuiRuntime *runtime, int visible)
-{
-    if (runtime->term.cur_cursor_visible == visible)
-        return;
-    runtime_emit_str(runtime,
-                     visible ? ANSI_SHOW_CURSOR : ANSI_HIDE_CURSOR);
-    runtime->term.cur_cursor_visible = visible;
-}
-
 /* ------------------------------------------------------------------ */
 /* Terminal capability probe (see terminal_profile.h)                  */
 /* ------------------------------------------------------------------ */
@@ -718,8 +675,9 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
     /* Resolve output target */
     runtime->output = runtime->config.output ? runtime->config.output : stdout;
 
-    /* No frame has run, so the terminal's cursor visibility is unknown to
-     * nacre; the first frame establishes it (runtime_reconcile_cursor). */
+    /* No frame has run, so the terminal's cursor visibility is unknown
+     * to nacre; the first frame establishes it (the plan's TERM_SHOW /
+     * TERM_HIDE edges — see tui_term_plan). */
     runtime->term.cur_cursor_visible = -1;
 
     runtime->running = 1;
@@ -1360,96 +1318,9 @@ void tui_runtime_transcript_orphan(TuiRuntime *runtime)
     runtime->term.inline_partial_cols = 0;
 }
 
-/* Erase the previously-drawn inline frame after a terminal WIDTH change.
- *
- * The terminal re-wrapped (reflowed) the frame's drawn lines to the new
- * width, so the frame now spans a different number of PHYSICAL rows than
- * the last flush recorded at the old width (kitty and portty reflow;
- * xterm leaves clipped lines alone). Recompute the extent from the stored
- * frame bytes and wipe it, leaving the cursor at the frame's top row,
- * col 0, so the paint that follows starts on a clean frame top. Without
- * this the cursor-up lands a row or two INTO the reflowed old frame and
- * its top rows are stranded on screen (the "duplicated status line"). */
-static void inline_clear_reflowed(TuiRuntime *runtime)
-{
-    const char *data = dynamic_buffer_data(runtime->term.inline_last_frame);
-    size_t len = dynamic_buffer_len(runtime->term.inline_last_frame);
-    int w = runtime->term_width > 1 ? runtime->term_width : 80;
-
-    int cursor_row = runtime->term.inline_cursor_row; /* old visual row */
-    int cursor_col = runtime->term.inline_last_cursor_col;
-
-    /* Walk the frame's lines (one visual row per stored line): sum each
-     * line's reflowed physical rows, and the physical row the cursor sits
-     * on (lines above it, plus its sub-row once its own line re-wraps). */
-    int phys_before_cursor = 0, phys_total = 0;
-    int rownum = 0;
-    size_t start = 0;
-    for (size_t i = 0; i <= len; i++) {
-        if (i == len || data[i] == '\n') {
-            int cells = (int)tui_utf8_display_width_ansi(data + start,
-                                                         i - start);
-            int rows = cells <= 0 ? 1 : (cells + w - 1) / w;
-            if (rownum < cursor_row)
-                phys_before_cursor += rows;
-            phys_total += rows;
-            rownum++;
-            start = i + 1;
-        }
-    }
-    if (phys_total <= 0)
-        return;
-    int sub = cursor_col > 1 ? (cursor_col - 1) / w : 0;
-    int phys_cursor = phys_before_cursor + sub;
-    if (phys_cursor > phys_total - 1)
-        phys_cursor = phys_total - 1;
-
-    /* Same screen clamp as the plain paint path (see runtime_paint): a
-     * frame taller than the terminal has already lost its top rows to
-     * scrollback, so neither the cursor-up nor the row-by-row erase may
-     * address rows that are no longer there. */
-    int screen_rows = runtime->term_height;
-    if (screen_rows > 0) {
-        if (phys_cursor > screen_rows - 1)
-            phys_cursor = screen_rows - 1;
-        if (phys_total > screen_rows)
-            phys_total = screen_rows;
-    }
-
-    char buf[16];
-    if (phys_cursor > 0) {
-        ansi_format_cursor_up(buf, sizeof(buf), phys_cursor);
-        runtime_emit_str(runtime, buf);
-    }
-    /* Cursor-DOWN, never a line feed: at the screen bottom a feed scrolls
-     * (same reason clear_inline uses CUD). */
-    for (int r = 0; r < phys_total; r++) {
-        runtime_emit_str(runtime, "\r");
-        runtime_emit_str(runtime, EL_TO_END);
-        if (r + 1 < phys_total) {
-            ansi_format_cursor_down(buf, sizeof(buf), 1);
-            runtime_emit_str(runtime, buf);
-        }
-    }
-    ansi_format_cursor_up(buf, sizeof(buf), phys_total - 1);
-    runtime_emit_str(runtime, buf);
-    runtime_emit_str(runtime, "\r");
-}
-
 /* ------------------------------------------------------------------ */
-/* The frame: reconcile, then paint                                    */
+/* The frame: reconcile, plan, execute                                 */
 /* ------------------------------------------------------------------ */
-
-/* What the reconcile step decided this frame means. Today the mode and
- * cursor diffs are still computed by the paint as it emits; this struct
- * is the seam the reconcile architecture grows through (terminal-state
- * plan, capability gating, anything that must be decided BEFORE a byte
- * leaves). */
-typedef struct RuntimeFrame
-{
-    TuiView view;   /* the rendered frame's declarations */
-    int emit_probe; /* capability query goes out ahead of content */
-} RuntimeFrame;
 
 /* The reconcile step: stage this frame's MEANING from the model and the
  * runtime's tracked state, before any byte is emitted.
@@ -1457,7 +1328,9 @@ typedef struct RuntimeFrame
  * It runs first because everything after it is mechanical emission:
  *  - the transcript commit pass (all units staged since the last flush
  *    become ONE transcript_write, one geometry baseline per batch);
- *  - view(): the frame's declaration of content + terminal modes;
+ *  - view(): the frame's declaration of content + terminal modes,
+ *    snapshotted together with the terminal geometry it was laid out
+ *    against, so the planner never reads the runtime's live fields;
  *  - the capability probe: start it (so the query precedes this frame's
  *    content) or advance it, and see any replies that landed.
  *
@@ -1481,266 +1354,182 @@ static int runtime_reconcile(TuiRuntime *runtime, RuntimeFrame *frame)
     /* Render content into the view buffer. */
     dynamic_buffer_clear(runtime->view_buf);
     frame->view = runtime->component->view(runtime->model, runtime->view_buf);
+    frame->content = dynamic_buffer_data(runtime->view_buf);
+    frame->content_len = dynamic_buffer_len(runtime->view_buf);
+    frame->term_width = runtime->term_width;
+    frame->term_height = runtime->term_height;
 
     /* Capability probe: start it (before this frame's bytes, so the
      * query precedes content and a terminal's reply arrives as the
      * next input) or advance it and drain what has landed since the
      * last flush — the transcript commit gate reads the profile. The
      * query itself is emitted exactly once, at the transition. */
-    frame->emit_probe = runtime_probe_maybe_start(runtime, &frame->view);
-    if (!frame->emit_probe && runtime->probe_state == 2)
+    frame->probe_query = runtime_probe_maybe_start(runtime, &frame->view);
+    if (!frame->probe_query && runtime->probe_state == 2)
         tui_runtime_probe_check(runtime);
 
     return 1;
 }
 
-/* Paint the reconciled frame: mode toggles, content, cursor placement.
+/* Execute the planned frame: serialize the plan's steps — each kind's
+ * byte translation is fixed and total, decided by tui_term_plan() — then
+ * apply the plan's post-state wholesale.
  *
- * Bubbletea v2 alignment: components return a TuiView from view(). The
- * order matters — mode toggles MUST precede content so the content
- * lands on the right screen buffer / sees the right mouse mode.
+ * The undo side of a transition (the mouse-disable before a new mouse
+ * mode, the keyboard-pop before a new push) reads runtime->term, which
+ * is still the pre-plan state by construction: post is applied once,
+ * here, at the end. Nothing mutates tracked state while emitting, so
+ * "what does the runtime believe?" has one answer, read once, after the
+ * bytes are staged.
  *
- * Cursor visibility is reconciled, never brute-toggled (see
- * runtime_reconcile_cursor): a frame that ends hidden hides before its
- * content moves the caret; a frame that ends visible shows only after its
- * cursor placement. A steady declaration emits no visibility byte at all.
- *
- * Output sequence:
- *   mode toggles → [HIDE_CURSOR if the frame ends hidden] → content →
- *   window title → cursor placement → [SHOW_CURSOR if it changed]
+ * Mode steps precede TERM_CONTENT by the planner's construction, so the
+ * content lands on the right screen buffer / sees the right mouse mode;
+ * a frame that ends hidden carries its TERM_HIDE before the content and
+ * a frame that ends visible carries its TERM_SHOW after its placement
+ * (never both — see the Paint section for the ConPTY strobe this shape
+ * exists to prevent).
  *
  * Nothing here delivers: the bytes are staged and the enclosing paint
  * pushes them in ONE write. */
-static void runtime_paint(TuiRuntime *runtime, const RuntimeFrame *frame)
+static void runtime_execute_plan(TuiRuntime *runtime, const RuntimeFrame *frame,
+                                 const TuiTermPlan *plan)
 {
-    const TuiView *v = &frame->view;
-    DynamicBuffer *content = runtime->view_buf;
+    char buf[512];
 
-    if (frame->emit_probe) {
-        char query[TUI_TERM_PROBE_QUERY_MAX];
-        size_t qlen = tui_term_probe_query(query, sizeof(query));
-        if (qlen > 0)
-            runtime_emit(runtime, query, qlen);
-    }
-
-    /* 1. Cursor visibility is reconciled toward what the frame declares
-     * (see runtime_reconcile_cursor): a frame that ENDS hidden hides now,
-     * before its content moves the caret; a frame that ends visible emits
-     * no visibility byte up front and shows only after its cursor
-     * placement below. No frame ever carries a hide/show PAIR — the shape
-     * a splitting transport tears apart. */
-    if (!v->cursor.visible)
-        runtime_reconcile_cursor(runtime, 0);
-
-    if (v->render_mode == TUI_RENDER_INLINE) {
-        runtime->term.in_inline_mode = 1;
-
-        /* Inline mode: no alt screen and no mouse. The keyboard
-         * protocol is independent of the screen buffer, so it is
-         * reconciled here too (an inline app is exactly the shape that
-         * wants Shift+Enter and an unambiguous Esc). */
-        runtime_reconcile_kbd(runtime, v->kbd_enhancements);
-        if (v->bracketed_paste != runtime->term.cur_bracketed_paste) {
-            runtime_emit_str(runtime,
-                             v->bracketed_paste
-                                 ? ANSI_ENABLE_BRACKETED_PASTE
-                                 : ANSI_DISABLE_BRACKETED_PASTE);
-            runtime->term.cur_bracketed_paste = v->bracketed_paste;
+    for (int i = 0; i < plan->step_count; i++) {
+        const TuiTermStep *s = &plan->steps[i];
+        switch (s->kind) {
+        case TERM_PROBE_QUERY:
+        {
+            char query[TUI_TERM_PROBE_QUERY_MAX];
+            size_t qlen = tui_term_probe_query(query, sizeof(query));
+            if (qlen > 0)
+                runtime_emit(runtime, query, qlen);
+            break;
         }
-
-        /* Save previous state before overwriting */
-        int prev_lines = runtime->term.inline_lines_rendered;
-        int prev_cursor_row = runtime->term.inline_cursor_row;
-
-        /* A terminal WIDTH change since the last inline paint reflowed the
-         * old frame's drawn lines (kitty/portty rewrap; xterm does not), so
-         * its physical extent no longer matches the recorded row count.
-         * Erase it reflow-aware first and treat it as fully consumed —
-         * otherwise the cursor-up lands inside the reflowed frame and its
-         * top rows are stranded (the duplicated status line). */
-        int reflow_cleared = 0;
-        if (runtime->term_width != runtime->term.inline_last_width &&
-            runtime->term.inline_last_frame &&
-            dynamic_buffer_len(runtime->term.inline_last_frame) > 0) {
-            inline_clear_reflowed(runtime);
-            reflow_cleared = 1;
-            prev_lines = 0;
+        case TERM_ALT:
+            runtime_emit_str(runtime, s->a ? ANSI_ENTER_ALT_SCREEN
+                                           : ANSI_EXIT_ALT_SCREEN);
+            break;
+        case TERM_MOUSE:
+            if (runtime->term.cur_mouse_mode != TUI_MOUSE_MODE_NONE)
+                runtime_emit_str(runtime, ANSI_DISABLE_MOUSE);
+            if (s->a != TUI_MOUSE_MODE_NONE)
+                runtime_emit_str(runtime, ANSI_ENABLE_MOUSE);
+            break;
+        case TERM_KBD:
+        {
+            if (kbd_wire_flags(runtime->term.cur_kbd_enhancements) != 0)
+                runtime_emit_str(runtime, ANSI_DISABLE_KITTY_KBD);
+            char push[ANSI_KBD_PUSH_BUFSIZE];
+            ansi_format_kbd_push(
+                push, sizeof(push),
+                kbd_wire_flags((TuiKeyboardEnhancements)s->a));
+            if (push[0] != '\0')
+                runtime_emit_str(runtime, push);
+            break;
         }
-
-        /* Move cursor up to where the previous frame's content started.
-         * The cursor was placed at prev_cursor_row (0-indexed) after
-         * the last flush. Go up prev_cursor_row lines to reach row 0.
-         *
-         * Clamped to the screen: when the terminal got SHORTER than the
-         * frame we painted, the terminal already pushed the frame's top
-         * rows into scrollback, and moving up by more rows than the screen
-         * has would clamp at the top — the next paint would then start
-         * mid-frame and leave its stale tail behind (the walking prompt /
-         * duplicated rows symptom). The rows that scrolled away stay away;
-         * that is the loss every inline TUI takes when the window is
-         * shrunk below its height, and it is documented rather than
-         * fixed. What we can do is erase from the new frame top down, so
-         * the remains of the old frame below us cannot survive. */
-        int frame_top_lost = 0;
-        if (!reflow_cleared && prev_cursor_row > 0) {
-            int up = prev_cursor_row;
-            int screen_rows = runtime->term_height;
-            if (screen_rows > 0 && up > screen_rows - 1) {
-                up = screen_rows - 1;
-                frame_top_lost = 1;
-            }
-            char up_buf[16];
-            ansi_format_cursor_up(up_buf, sizeof(up_buf), up);
-            runtime_emit_str(runtime, up_buf);
-        }
-        if (!reflow_cleared &&
-            (frame_top_lost ||
-             (runtime->term_height > 0 && prev_lines > runtime->term_height))) {
+        case TERM_PASTE:
+            if (runtime->term.cur_bracketed_paste)
+                runtime_emit_str(runtime, ANSI_DISABLE_BRACKETED_PASTE);
+            if (s->a)
+                runtime_emit_str(runtime, ANSI_ENABLE_BRACKETED_PASTE);
+            break;
+        case TERM_HIDE:
+            runtime_emit_str(runtime, ANSI_HIDE_CURSOR);
+            break;
+        case TERM_SHOW:
+            runtime_emit_str(runtime, ANSI_SHOW_CURSOR);
+            break;
+        case TERM_UP:
+            ansi_format_cursor_up(buf, sizeof(buf), s->a);
+            runtime_emit_str(runtime, buf);
+            break;
+        case TERM_CR:
             runtime_emit_str(runtime, "\r");
+            break;
+        case TERM_ED:
             runtime_emit_str(runtime, ED_TO_END);
-            prev_lines = 0;
-        }
-
-        /* Write content. */
-        runtime_emit(runtime, dynamic_buffer_data(content),
-                     dynamic_buffer_len(content));
-
-        /* Count visual lines rendered for next frame's cursor-up.
-         * Each \n produces a line break, plus the initial line = \n count + 1.
-         * But if content is empty, it's 1 line (the prompt only). */
-        const char *data = dynamic_buffer_data(content);
-        size_t len = dynamic_buffer_len(content);
-        int line_count = 0;
-        for (size_t i = 0; i < len; i++) {
-            if (data[i] == '\n')
-                line_count++;
-        }
-        /* Visual rows = newlines + 1 (the first line has no preceding \n) */
-        if (len > 0)
-            line_count++;
-        runtime->term.inline_lines_rendered = line_count;
-
-        /* Erase stale lines below the new content if the previous frame
-         * had more lines than the current one. prev_lines was saved
-         * before we overwrote inline_lines_rendered above. Cursor-down
-         * (not "\r\n") for the same reason clear_inline uses it: a line
-         * feed at the screen bottom scrolls, and the cursor-up below
-         * would then be measured against a shifted screen. */
-        if (prev_lines > line_count) {
-            int stale = prev_lines - line_count;
-            for (int i = 0; i < stale; i++) {
+            break;
+        case TERM_WIPE_ROWS:
+            /* CR + EL per row, cursor-down between (never a line feed:
+             * at the screen bottom a feed scrolls, and the return trip
+             * would then be measured against a shifted screen). Ends on
+             * the last wiped row. */
+            for (int r = 0; r < s->a; r++) {
+                runtime_emit_str(runtime, "\r");
+                runtime_emit_str(runtime, EL_TO_END);
+                if (r + 1 < s->a)
+                    runtime_emit_str(runtime, "\x1b[1B"); /* CUD 1 */
+            }
+            break;
+        case TERM_WIPE_STALE:
+            /* Step down wiping each row, then return: ends where it
+             * began, on the content's last row. */
+            for (int r = 0; r < s->a; r++) {
                 runtime_emit_str(runtime, "\x1b[1B"); /* CUD 1 */
                 runtime_emit_str(runtime, "\r");
                 runtime_emit_str(runtime, EL_TO_END);
             }
-            /* Move back up to the last content line */
-            char up_buf[16];
-            ansi_format_cursor_up(up_buf, sizeof(up_buf), stale);
-            runtime_emit_str(runtime, up_buf);
-        }
-
-        /* Cursor placement — relative positioning in inline mode.
-         * After writing content, cursor is at end of last line (row N-1
-         * where N = line_count). Move up to the cursor's row, then
-         * carriage return + forward to the cursor's column.
-         * Save the cursor row for next frame's cursor-up. */
-        if (v->cursor.visible) {
-            int cursor_row_in_content = v->cursor.row - 1; /* 0-indexed */
-            int last_row = line_count - 1;                 /* 0-indexed last row */
-            int lines_to_move_up = last_row - cursor_row_in_content;
-            if (lines_to_move_up > 0) {
-                char up_buf[16];
-                ansi_format_cursor_up(up_buf, sizeof(up_buf),
-                                      lines_to_move_up);
-                runtime_emit_str(runtime, up_buf);
+            ansi_format_cursor_up(buf, sizeof(buf), s->a);
+            runtime_emit_str(runtime, buf);
+            break;
+        case TERM_CONTENT:
+            runtime_emit(runtime, frame->content, frame->content_len);
+            break;
+        case TERM_TITLE:
+            ansi_set_window_title(buf, sizeof(buf), plan->title);
+            runtime_emit_str(runtime, buf);
+            break;
+        case TERM_PLACE_INLINE:
+            if (s->a > 0) {
+                ansi_format_cursor_up(buf, sizeof(buf), s->a);
+                runtime_emit_str(runtime, buf);
             }
-            runtime->term.inline_cursor_row = cursor_row_in_content;
-            /* Move to column: \r + cursor forward */
             runtime_emit_str(runtime, "\r");
-            if (v->cursor.col > 1) {
-                char fwd_buf[16];
-                ansi_format_cursor_fwd(fwd_buf, sizeof(fwd_buf),
-                                       v->cursor.col - 1);
-                runtime_emit_str(runtime, fwd_buf);
+            if (s->b > 0) {
+                ansi_format_cursor_fwd(buf, sizeof(buf), s->b);
+                runtime_emit_str(runtime, buf);
             }
-            runtime_reconcile_cursor(runtime, 1);
-        } else {
-            /* Cursor hidden — stays at end of last line */
-            runtime->term.inline_cursor_row = line_count - 1;
+            break;
+        case TERM_PLACE_ABS:
+            ansi_format_cursor_pos(buf, sizeof(buf), s->a, s->b);
+            runtime_emit_str(runtime, buf);
+            break;
         }
+    }
 
-        /* Remember this frame's bytes, the width they were painted at,
-         * and the cursor column, so a later terminal-width change can
-         * erase it reflow-aware (see inline_clear_reflowed). */
+    /* The wholesale application — BEFORE the buffer ops below: post
+     * carries the tracked pointer as the planner saw it, and the record
+     * op may create the buffer object when it is still NULL; applying
+     * post afterwards would clobber that with the stale NULL (leaking
+     * the buffer and losing the reflow evidence). After this, the
+     * runtime believes exactly what the plan said the terminal will
+     * have. */
+    runtime->term = plan->post;
+
+    /* Buffer ops on the reflow evidence: record this frame's bytes (a
+     * later width change erases them reflow-aware) or forget the
+     * recorded ones (they are no longer on screen). */
+    if (plan->record_frame) {
         if (!runtime->term.inline_last_frame)
-            runtime->term.inline_last_frame = dynamic_buffer_create(len + 64);
+            runtime->term.inline_last_frame =
+                dynamic_buffer_create(frame->content_len + 64);
         if (runtime->term.inline_last_frame) {
             dynamic_buffer_clear(runtime->term.inline_last_frame);
-            dynamic_buffer_append(runtime->term.inline_last_frame, data, len);
+            dynamic_buffer_append(runtime->term.inline_last_frame,
+                                  frame->content, frame->content_len);
         }
-        runtime->term.inline_last_width = runtime->term_width;
-        runtime->term.inline_last_cursor_col =
-            v->cursor.visible ? v->cursor.col : 0;
-
-        return;
     }
-
-    /* --- Alt-screen mode (default) --- */
-
-    /* Leaving inline mode: the stored inline frame is no longer on
-     * screen, so a later width change must not erase it. */
-    inline_forget_frame(runtime);
-
-    /* 2. Reconcile mode toggles before content. */
-    if (v->alt_screen != runtime->term.in_alt_screen) {
-        runtime_emit_str(runtime, v->alt_screen ? ANSI_ENTER_ALT_SCREEN
-                                                : ANSI_EXIT_ALT_SCREEN);
-        runtime->term.in_alt_screen = v->alt_screen;
-        /* A screen-buffer swap restores a cursor visibility the runtime
-         * never set; the next frame re-establishes it with an explicit
-         * byte. */
-        runtime->term.cur_cursor_visible = -1;
-    }
-    if (v->mouse_mode != runtime->term.cur_mouse_mode) {
-        if (runtime->term.cur_mouse_mode != TUI_MOUSE_MODE_NONE)
-            runtime_emit_str(runtime, ANSI_DISABLE_MOUSE);
-        if (v->mouse_mode != TUI_MOUSE_MODE_NONE)
-            runtime_emit_str(runtime, ANSI_ENABLE_MOUSE);
-        runtime->term.cur_mouse_mode = v->mouse_mode;
-    }
-    if (v->kbd_enhancements != runtime->term.cur_kbd_enhancements)
-        runtime_reconcile_kbd(runtime, v->kbd_enhancements);
-    if (v->bracketed_paste != runtime->term.cur_bracketed_paste) {
-        runtime_emit_str(runtime, v->bracketed_paste
-                                      ? ANSI_ENABLE_BRACKETED_PASTE
-                                      : ANSI_DISABLE_BRACKETED_PASTE);
-        runtime->term.cur_bracketed_paste = v->bracketed_paste;
-    }
-
-    /* 3. Content. */
-    runtime_emit(runtime, dynamic_buffer_data(content),
-                 dynamic_buffer_len(content));
-
-    /* 4. Window title. */
-    if (v->window_title) {
-        char title_buf[512];
-        ansi_set_window_title(title_buf, sizeof(title_buf), v->window_title);
-        runtime_emit_str(runtime, title_buf);
-    }
-
-    /* 5. Cursor placement. */
-    if (v->cursor.visible) {
-        char cur_buf[32];
-        ansi_format_cursor_pos(cur_buf, sizeof(cur_buf), v->cursor.row,
-                               v->cursor.col);
-        runtime_emit_str(runtime, cur_buf);
-        runtime_reconcile_cursor(runtime, 1);
-    }
+    if (plan->forget_frame && runtime->term.inline_last_frame)
+        dynamic_buffer_clear(runtime->term.inline_last_frame);
 }
 
 /* Render the view and paint the frame: the reconcile step (commit
- * pass, view, probe) followed by ONE delivery of everything the paint
- * emits — including any nested paint a commit pass opened. A paint is
+ * pass, view, probe) decides the frame, tui_term_plan() turns it into
+ * terminal transitions against the tracked state, the executor
+ * serializes them — and ONE delivery carries everything the paint
+ * emits, including any nested paint a commit pass opened. A paint is
  * the unit of delivery; see the Paint section. */
 void tui_runtime_flush(TuiRuntime *runtime)
 {
@@ -1749,8 +1538,11 @@ void tui_runtime_flush(TuiRuntime *runtime)
 
     runtime_paint_begin(runtime);
     RuntimeFrame frame;
-    if (runtime_reconcile(runtime, &frame))
-        runtime_paint(runtime, &frame);
+    if (runtime_reconcile(runtime, &frame)) {
+        TuiTermPlan plan;
+        tui_term_plan(&runtime->term, &frame, &plan);
+        runtime_execute_plan(runtime, &frame, &plan);
+    }
     runtime_paint_end(runtime);
 }
 

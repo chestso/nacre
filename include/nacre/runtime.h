@@ -215,8 +215,8 @@ typedef struct TuiTermState
     int cur_bracketed_paste;
     /* Cursor visibility as the terminal has it: 1 visible, 0 hidden, -1
      * not established (no frame yet, or a screen-buffer swap since the
-     * last one). Edge-triggered like the modes above; see
-     * runtime_reconcile_cursor in runtime.c. */
+     * last one). Edge-triggered like the modes above; see the
+     * visibility edges in the frame planner (tui_term_plan). */
     int cur_cursor_visible;
 
     /* Inline frame geometry — the last inline frame's extent. */
@@ -551,7 +551,8 @@ const TuiTerminalProfile *tui_runtime_terminal_profile(TuiRuntime *rt);
  * runtime.c.
  *
  * Cursor visibility is reconciled against the frame's declaration, never
- * toggled per frame (see runtime_reconcile_cursor in runtime.c). */
+ * toggled per frame (the plan's TERM_HIDE / TERM_SHOW edges — see
+ * tui_term_plan). */
 void tui_runtime_flush(TuiRuntime *runtime);
 
 /* Execute a TuiCmd synchronously, outside the runtime's event loop.

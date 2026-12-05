@@ -20,6 +20,8 @@ libnacre_a_SOURCES = \
     text.c \
     fit.c \
     fit.h \
+    reconcile.c \
+    reconcile.h \
     stream.c \
     stream_internal.h \
     terminal_profile.c \
