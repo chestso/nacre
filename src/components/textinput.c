@@ -2283,8 +2283,15 @@ TuiUpdateResult tui_textinput_update(TuiTextInput *input, TuiMsg msg)
                     if (input->kill_buf && input->kill_buf_len > 0) {
                         insert_text(input, input->kill_buf, input->kill_buf_len);
                     }
-                } else if (key.rune == '_') {
-                    /* Ctrl+_: Undo */
+                } else if (key.rune == '_' ||
+                           (key.rune == '-' && (key.mods & TUI_MOD_SHIFT))) {
+                    /* Ctrl+_ is undo. The kitty keyboard protocol
+                     * reports a text key by its unshifted codepoint,
+                     * so the physical chord — the minus/underscore key
+                     * under Ctrl+Shift — arrives as Ctrl+Shift+'-';
+                     * the shifted '_' rides along only under the
+                     * alternate-keys flag, which nacre does not push.
+                     * Ctrl+'_' is what the legacy 0x1f byte decodes to. */
                     undo_pop(input);
                     return tui_update_result_none();
                 }

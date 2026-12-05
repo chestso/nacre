@@ -352,7 +352,7 @@ Features:
 - **Command history** - Up/down navigation with saved current input
 - **Tab completion** - Emits `TUI_CMD_TAB_COMPLETE` with prefix and word position
 - **Kill ring** - Consecutive kills join the same buffer in document order (backward kills prepend), readable through `tui_textinput_kill_buffer`
-- **Undo** - Multiple undo levels with Ctrl+\_, Ctrl+X Ctrl+U, Ctrl+Z or Cmd+Z
+- **Undo** - Multiple undo levels with Ctrl+\_ (Ctrl+Shift+Minus on keyboards where \_ is the shifted minus), Ctrl+X Ctrl+U, Ctrl+Z or Cmd+Z
 - **Absolute or inline placement** - Flicker-free rendering at a parent-supplied row, or relative rows the runtime counts
 - **A window over tall content** - The input never paints a row outside the screen: it caps itself to the space it was given and scrolls vertically inside it, with the cursor always visible (`tui_textinput_geometry`, `tui_textinput_scroll_state`). The caps need the terminal size, so the app must route `TUI_MSG_WINDOW_SIZE` to the input — see [Content larger than the terminal](#content-larger-than-the-terminal)
 - **Prompt support** - Custom prompt strings with proper UTF-8 width calculation
@@ -727,7 +727,7 @@ ongoing event sources that change based on model state — subscribe to a WebSoc
 only when connected, start a timer only in a certain mode. nacre covers the
 same use cases through runtime config callbacks:
 
-| Elm subscription               | nacre equivalent                                                  |
+| Elm subscription               | nacre equivalent                                                 |
 | ------------------------------ | ---------------------------------------------------------------- |
 | `Time.every 1000 Tick`         | `on_tick` + `get_tick_timeout_ms`                                |
 | Window resize                  | Automatic `TUI_MSG_WINDOW_SIZE` + `on_resize`                    |

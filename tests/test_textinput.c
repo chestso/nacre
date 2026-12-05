@@ -1322,6 +1322,32 @@ static void test_typing_replaces_shift_selection(void)
     tui_textinput_free(input);
 }
 
+/* The kitty keyboard protocol reports a text key by its UNSHIFTED
+ * codepoint, so the minus/underscore chord that means C-_ arrives as
+ * Ctrl+Shift+'-' (`CSI 45;6u`), not as Ctrl+'_' — the shifted form only
+ * rides along under the alternate-keys flag, which nacre does not push.
+ * The binding must accept the protocol's identity of the chord. */
+static void test_ctrl_shift_minus_is_undo(void)
+{
+    TuiTextInput *input = tui_textinput_create(NULL);
+    run_update(input, tui_msg_focus());
+    send_string(input, "abc");
+    send_char(input, 'X');
+    assert(strcmp(tui_textinput_text(input), "abcX") == 0);
+
+    run_update(input, tui_msg_key(TUI_KEY_NONE, '-',
+                                  TUI_MOD_CTRL | TUI_MOD_SHIFT));
+    assert(strcmp(tui_textinput_text(input), "abc") == 0);
+
+    /* Plain Ctrl+minus is not the chord: the key passes through
+     * unbound and must not undo. */
+    send_char(input, 'Y');
+    run_update(input, tui_msg_key(TUI_KEY_NONE, '-', TUI_MOD_CTRL));
+    assert(strcmp(tui_textinput_text(input), "abcY") == 0);
+
+    tui_textinput_free(input);
+}
+
 static void test_backspace_replaces_shift_selection(void)
 {
     TuiTextInput *input = tui_textinput_create(NULL);
@@ -3318,6 +3344,7 @@ int main(void)
     RUN_TEST(test_shift_motion_selects);
     RUN_TEST(test_unshifted_motion_collapses_shift_selection);
     RUN_TEST(test_typing_replaces_shift_selection);
+    RUN_TEST(test_ctrl_shift_minus_is_undo);
     RUN_TEST(test_backspace_replaces_shift_selection);
     RUN_TEST(test_ctrl_space_mark_is_not_collapsed_by_plain_motion);
     RUN_TEST(test_ctrl_k_takes_the_newline_at_eol);
