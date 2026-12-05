@@ -608,6 +608,35 @@ static void test_alt_title_after_content(void)
     dynamic_buffer_destroy(layer);
 }
 
+/* Same for an inline frame: the title is mode-independent. */
+static void test_inline_title_after_content(void)
+{
+    DynamicBuffer *layer = dynamic_buffer_create(64);
+    dynamic_buffer_append_str(layer, "x");
+
+    TuiTermState cur = { 0 };
+    cur.cur_cursor_visible = 1;
+
+    TuiView v = view_basic(layer, TUI_RENDER_INLINE, 1, 1, 1);
+    v.window_title = "inline title";
+
+    RuntimeFrame f = { 0 };
+    f.view = v;
+    f.content = dynamic_buffer_data(layer);
+    f.content_len = dynamic_buffer_len(layer);
+    f.term_width = 80;
+    f.term_height = 24;
+
+    TuiTermPlan plan;
+    plan_check(&cur, &f, &plan);
+    int title = find_step(&plan, TERM_TITLE);
+    assert(title > find_step(&plan, TERM_CONTENT));
+    assert(find_step(&plan, TERM_CONTENT) < title);
+    assert(strcmp(plan.title, "inline title") == 0);
+
+    dynamic_buffer_destroy(layer);
+}
+
 /* The probe query precedes everything, including the visibility edge. */
 static void test_probe_query_first(void)
 {
@@ -759,10 +788,11 @@ int main(void)
     test_inline_placement();
     test_alt_placement_abs();
     test_alt_title_after_content();
+    test_inline_title_after_content();
     test_probe_query_first();
     test_post_is_total();
     test_plan_capacity();
     test_inline_empty_content();
-    printf("test_reconcile: all %d cases passed\n", 20);
+    printf("test_reconcile: all %d cases passed\n", 21);
     return 0;
 }

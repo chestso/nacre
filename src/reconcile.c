@@ -198,6 +198,14 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
      * itself. */
     plan_push(plan, TERM_CONTENT, 0, 0);
 
+    /* The window title follows the content, as in the alt branch: a
+     * title is mode-independent, and an inline app that sets one gets
+     * it instead of silent loss. */
+    if (v->window_title) {
+        plan->title = v->window_title;
+        plan_push(plan, TERM_TITLE, 0, 0);
+    }
+
     int line_count = content_line_count(frame->content, frame->content_len);
     post->inline_lines_rendered = line_count;
 
