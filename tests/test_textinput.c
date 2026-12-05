@@ -1069,9 +1069,10 @@ static void test_m_w_no_mark_copies_whole_input(void)
     assert(sink.kind == TUI_TEXTINPUT_CLIP_COPY);
     assert(sink.len == 5);
     assert(strcmp(sink.text, "hello") == 0);
-    /* A copy does not enter the ring. */
-    assert(kill_text(input) == NULL);
-    assert(kill_len(input) == 0);
+    /* A copy is kill-ring-save: the region joins the ring (a plain
+     * REPLACE, not a chain), so a following C-y yanks it. */
+    assert(kill_len(input) == 5);
+    assert(memcmp(kill_text(input), "hello", 5) == 0);
 
     tui_textinput_free(input);
 }
@@ -1107,7 +1108,13 @@ static void test_m_w_with_mark_copies_region(void)
     assert(sink.len == 5);
     assert(strcmp(sink.text, "hello") == 0);
     assert(tui_textinput_has_mark(input) == 0);
-    assert(kill_len(input) == 0);
+    /* The region joined the kill ring. */
+    assert(kill_len(input) == 5);
+    assert(memcmp(kill_text(input), "hello", 5) == 0);
+
+    /* C-y yanks the saved region back at the cursor (byte 5). */
+    run_update(input, tui_msg_key(TUI_KEY_NONE, 'y', TUI_MOD_CTRL));
+    assert(strcmp(tui_textinput_text(input), "hellohello world") == 0);
 
     tui_textinput_free(input);
 }

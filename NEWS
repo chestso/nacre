@@ -4,6 +4,18 @@ nacre NEWS
 Unreleased
 ----------
 
+textinput: M-w saves the region to the kill ring
+
+  M-w was a copy that reported the region to the clipboard hook but
+  never touched the kill ring, so a following C-y yanked whatever was
+  there before — or nothing. In emacs M-w is kill-ring-save, the
+  non-destructive twin of C-w, and that is now nacre's reading too:
+  the selection (or, with no mark, the whole input) joins the ring as a
+  fresh entry, never as an append/prepend to a running kill chain, and
+  C-y retrieves it. The platform copy chords (Cmd+C, Ctrl+Insert,
+  Ctrl+Shift+C) stay app-routed only — their paste twin is Cmd+V, not
+  C-y.
+
 unicode: kitty's width model is its own, not UTS #51
 
   Kitty resolves a presentation selector against the codepoint it

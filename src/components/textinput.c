@@ -1761,7 +1761,14 @@ static void cut_selection(TuiTextInput *input, ClipEvent *ev)
 
 /* M-w: copy the selection, or (no mark) the whole input — the
  * viewport's "no-mark = current line" rule. This fallback lives on M-w
- * only; see copy_selection(). */
+ * only; see copy_selection().
+ *
+ * The copied region also enters the kill ring — kill-ring-save, the
+ * non-destructive twin of C-w: a following C-y yanks it. It joins as a
+ * REPLACE and leaves last_was_kill at 0, so a copy never continues a
+ * kill chain (it is not a kill), and the next kill starts fresh. The
+ * other copy chords (Cmd+C and friends) keep their app-only routing:
+ * their paste twin is Cmd+V, not C-y. */
 static void copy_region_or_all(TuiTextInput *input, ClipEvent *ev)
 {
     size_t start = 0, end = 0;
@@ -1774,6 +1781,9 @@ static void copy_region_or_all(TuiTextInput *input, ClipEvent *ev)
         ev->end = input->text_len;
         ev->kind = CLIP_COPY;
     }
+    if (ev->kind == CLIP_COPY)
+        (void)kill_save(input, input->text + ev->start, ev->end - ev->start,
+                        KILL_SAVE_REPLACE);
     clear_mark_if_set(input);
 }
 

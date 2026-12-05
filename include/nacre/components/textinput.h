@@ -92,12 +92,15 @@ struct TuiTextInput; /* forward: the callback below takes the model */
  *   PASTE_REQUEST  Cmd+V, Shift+Insert, Ctrl+Shift+V — the app owns the
  *          clipboard read and posts a TUI_MSG_PASTE
  *
- * Three deliberate asymmetries, not oversights:
+ * Four deliberate asymmetries, not oversights:
  *   - COPY never becomes a TUI_CMD_CLIPBOARD_COPY, whatever the app's
  *     opt-in says: a copy is the app's to route, never silently hijacked
  *     onto OSC 52.
  *   - Cmd+C with no selection copies nothing; the "no mark => whole
  *     input" fallback belongs to M-w alone.
+ *   - M-w is kill-ring-save: the region also joins the kill ring, so C-y
+ *     retrieves it. The platform copy chords do not — their paste twin
+ *     is Cmd+V, not C-y.
  *   - Ctrl+A is line start unless the app asks for select-all (see
  *     tui_textinput_set_ctrl_a_select_all) — nacre never inspects the
  *     platform to pick a binding.
