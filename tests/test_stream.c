@@ -332,6 +332,22 @@ static int count_substr(const char *hay, const char *needle)
     return n;
 }
 
+/* Put the probe in the state "declared, answer not in yet": outstanding
+ * with a deadline so far away it will not come due during a test.
+ *
+ * NOT deadline 0. Zero is the other meaning (a negative
+ * probe_timeout_ms: the host owns the ending), and the commit gate
+ * SETTLES such a probe rather than wait on it — see
+ * tui_runtime_probe_ensure — precisely so a held IMAGE unit cannot
+ * outlive a verdict nobody will produce. A test that used 0 to mean
+ * "not yet due" would therefore observe an immediate commit instead of
+ * the hold it is asserting. */
+static void h_probe_outstanding(H *h)
+{
+    h->rt->probe_state = 2;
+    h->rt->probe_deadline_ms = 1LL << 40;
+}
+
 /* ------------------------------------------------------------------ */
 /* Default classifier: one-line lookahead, blank finalizes             */
 /* ------------------------------------------------------------------ */
@@ -1653,8 +1669,7 @@ static void test_stream_image_unit_defers_until_profile_resolves(void)
     g_measure_enabled = 0;
     assert(h);
 
-    h->rt->probe_state = 2;
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_send(h, tui_msg_stream_image(0, "!img a:b", 8));
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == 0);
@@ -1704,8 +1719,7 @@ static void test_image_without_measure_is_ungated(void)
     H *h = h_new(streams, classifiers, 1); /* no measure installed */
     assert(h);
 
-    h->rt->probe_state = 2; /* outstanding, not yet due       */
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_send(h, tui_msg_stream_delta(0, "!img a:b\n\n", 10));
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == 1);
@@ -1749,8 +1763,7 @@ static void test_non_image_never_gated(void)
     assert(h);
 
     /* an unresolved probe must not hold ordinary text */
-    h->rt->probe_state = 2;
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_send(h, tui_msg_stream_delta(0, "hello\nworld\n", 12));
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == 1);
@@ -1953,8 +1966,7 @@ static void test_image_defers_until_profile_resolves(void)
     assert(h);
 
     h_send(h, tui_msg_stream_delta(0, "!img a:b\n\n", 10));
-    h->rt->probe_state = 2; /* outstanding, not yet due       */
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_flush(h);
     assert(tui_transcript_commit_count(h->t) == 0);
     assert(tui_transcript_staged_bytes(h->t) == 0); /* held, not staged */
@@ -2603,8 +2615,7 @@ static void test_cr_replace_through_the_image_gate(void)
     g_measure_enabled = 0;
     assert(h);
 
-    h->rt->probe_state = 2;
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_send(h, tui_msg_stream_image(0, "!img a:b", 8));
     CR_SEND(h, "10%\r50%\r100%\n");
     h_flush(h);
@@ -2886,8 +2897,7 @@ static void test_utf8_carry_through_the_image_gate(void)
     g_measure_enabled = 0;
     assert(h);
 
-    h->rt->probe_state = 2;
-    h->rt->probe_deadline_ms = 0;
+    h_probe_outstanding(h);
     h_send(h, tui_msg_stream_image(0, "!img a:b", 8));
     TEXT_SEND(h, "ab\xc3");
     TEXT_SEND(h, "\xa9z\n");

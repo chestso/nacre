@@ -523,6 +523,24 @@ static void runtime_probe_drain(TuiRuntime *runtime)
     }
 }
 
+/* Public: end the probe now with whatever the terminal has said so far
+ * (and the environment hints). Drains the replies that landed, stamps
+ * the verdict and fires the callback once — what the runtime's own
+ * deadline would do, at the host's choosing instead of the clock's.
+ *
+ * The host that wants this is the one that already knows no further
+ * answer is coming: a harness that fed the terminal's own replies, or a
+ * run whose input hit EOF. Under `probe_timeout_ms < 0` it is the ONLY
+ * way the probe ends, since no deadline is armed. A no-op once the
+ * probe has a verdict. */
+void tui_runtime_probe_settle(TuiRuntime *runtime)
+{
+    if (!runtime || runtime->profile.resolved || runtime->probe_state != 2)
+        return;
+    runtime_probe_drain(runtime);
+    runtime_probe_resolve(runtime);
+}
+
 /* Public: resolve a probe whose deadline has passed. The runtime calls
  * this from the tick; embedding consumers call it from their own timer
  * (see runtime.h). Before the first flush the parser is NULL, so the
@@ -538,10 +556,13 @@ void tui_runtime_probe_check(TuiRuntime *runtime)
 }
 
 /* Public: guarantee a profile verdict. Called by the transcript commit
- * gate when an IMAGE unit is staged — a gated batch must not be able
- * to deadlock against a probe that was never declared (an embedding
+ * gate when an IMAGE unit is staged — a gated batch must not be able to
+ * deadlock against a probe that was never declared (an embedding
  * component with no view, or one that forgot the declaration). Idle =>
- * resolve conservatively now; outstanding => apply the deadline. */
+ * resolve conservatively now; outstanding => apply the deadline, and if
+ * the host armed NO deadline (probe_timeout_ms < 0, so nothing can end
+ * it but the host), settle it rather than wait forever: a guarantee
+ * that can block indefinitely is not a guarantee. */
 void tui_runtime_probe_ensure(TuiRuntime *runtime)
 {
     if (!runtime || runtime->profile.resolved)
@@ -549,6 +570,10 @@ void tui_runtime_probe_ensure(TuiRuntime *runtime)
     if (runtime->probe_state == 0) {
         runtime->probe_state = 2;
         runtime_probe_resolve(runtime);
+        return;
+    }
+    if (runtime->probe_state == 2 && runtime->probe_deadline_ms == 0) {
+        tui_runtime_probe_settle(runtime);
         return;
     }
     tui_runtime_probe_check(runtime);
@@ -578,7 +603,19 @@ static int runtime_probe_maybe_start(TuiRuntime *runtime, const TuiView *v)
 
     tui_input_parser_claim_reply(runtime->parser);
     runtime->probe_state = 2;
-    runtime->probe_deadline_ms = runtime_now_ms() + TUI_TERM_PROBE_TIMEOUT_MS;
+    /* The deadline is the host's policy (TuiRuntimeConfig), not a
+     * constant: 0 keeps TUI_TERM_PROBE_TIMEOUT_MS, and a NEGATIVE value
+     * arms nothing at all — the probe then waits for as long as the
+     * terminal takes, and the host ends it with
+     * tui_runtime_probe_settle(). That is the shape a harness takes
+     * when it feeds the terminal's own replies: a deadline that
+     * resolves on its own would settle the probe on whichever flush
+     * came first, which is not when the answer arrived. */
+    int timeout = runtime->config.probe_timeout_ms
+                      ? runtime->config.probe_timeout_ms
+                      : TUI_TERM_PROBE_TIMEOUT_MS;
+    runtime->probe_deadline_ms =
+        timeout > 0 ? runtime_now_ms() + (long long)timeout : 0;
     return 1;
 }
 

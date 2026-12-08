@@ -311,6 +311,15 @@ Two boundaries are load-bearing and must not be collapsed:
   bare `\n` or a stray cursor move, which is the exact bug class the
   atomic transcript seam exists to prevent. If an app needs raw bytes,
   the feature belongs in nacre.
+- **The sink materializes; it does not remember.** What nacre does with
+  a call ("this text, in this attribute, on this row") is nacre's
+  guarantee, held by nacre's own tests — so a consumer never has to read
+  the bytes back to know what it drew. Conversely nacre keeps no record
+  of the calls for the consumer: the record would be a second copy of
+  the consumer's own decision, kept in the wrong place, and it would put
+  a consumer's state (a transcript, a session) in nacre's hands. A
+  consumer that must assert what it asked for records the calls on its
+  side, on the way to the sink.
 
 **Carriage return** — `tui_msg_stream_text(id, text, len, reading)` takes a
 `TuiStreamReading` (msg.h) because the reading belongs to the PRODUCER of the
@@ -571,14 +580,20 @@ terminal once: kitty graphics query + `CSI ? u` (keyboard flags) + DA1 +
 `CSI 16 t` + XTVERSION, emitted ahead of that frame's content. Replies are
 decoded as they arrive; `TUI_MSG_TERM_REPLY` is not posted to the component
 (the runtime consumes it). `TuiRuntimeConfig::on_term_reply` fires exactly
-once: on the `TUI_TERM_PROBE_TIMEOUT_MS` deadline (checked on the tick)
-or on loop exit, so a vanished or silent terminal still reaches a
-verdict. The deadline — not one particular reply — is the completion
-signal, because the terminal answers in FIFO order and resolving on any
-single reply would discard the ones still in flight. The transcript's
-commit pass gates an IMAGE unit on this profile (see stream.h); a
-gated batch with no probe outstanding resolves conservatively rather
-than deadlock.
+once: on the probe's deadline (checked on the tick) or on loop exit, so a
+vanished or silent terminal still reaches a verdict. The deadline — not
+one particular reply — is the completion signal, because the terminal
+answers in FIFO order and resolving on any single reply would discard the
+ones still in flight. It is the host's policy, not a constant:
+`TuiRuntimeConfig::probe_timeout_ms` sets it (0 = the
+`TUI_TERM_PROBE_TIMEOUT_MS` default, negative = arm none, so the probe
+ends only when the host says so via `tui_runtime_probe_settle`). A
+harness that feeds the terminal's own replies wants the last of those: a
+deadline that resolves by itself would settle the probe on whichever
+flush came first, not when the answer arrived. The transcript's commit
+pass gates an IMAGE unit on this profile (see stream.h); a gated batch
+with no probe outstanding resolves conservatively rather than deadlock,
+and one whose host armed no deadline is settled rather than held.
 
 The decoder is deliberately grammar-only (`tui_term_profile_feed`),
 and the query bytes are a pure function (`tui_term_probe_query`), so

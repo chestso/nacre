@@ -3746,6 +3746,103 @@ static void test_kbd_legacy_and_text_only_declare_nothing(void)
 }
 
 /* ========================================================================
+ * The probe's deadline is the host's policy
+ * ======================================================================== */
+
+/* A host that feeds the terminal's own answers owns the ending: with no
+ * deadline armed (a negative probe_timeout_ms), the probe stays
+ * outstanding across as many flushes as the host takes and ends at
+ * tui_runtime_probe_settle — with the replies that arrived. */
+static void test_probe_settle_resolves_from_a_fed_reply(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .output = out, .probe_timeout_ms = -1 };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    reset_view_stub();
+    s_view_to_return.probe_terminal = 1;
+    tui_runtime_flush(rt);
+
+    /* Declared and outstanding: no verdict yet. */
+    const TuiTerminalProfile *p = tui_runtime_terminal_profile(rt);
+    assert(!p->resolved);
+
+    /* The terminal's answers, through the runtime's own parser. */
+    const char *reply = "\033_Gi=31;OK\033\\\033[?1;2;4c";
+    assert(tui_runtime_process_input(rt, (const unsigned char *)reply,
+                                     strlen(reply)) == 1);
+
+    /* No deadline means no self-resolution: a flush and a check between
+     * the reply and the host's word settle nothing. That is the point —
+     * the verdict must follow the answer's arrival, not the first flush
+     * after the probe started. */
+    tui_runtime_flush(rt);
+    tui_runtime_probe_check(rt);
+    p = tui_runtime_terminal_profile(rt);
+    assert(!p->resolved);
+
+    tui_runtime_probe_settle(rt);
+    p = tui_runtime_terminal_profile(rt);
+    assert(p->resolved);
+    assert(p->kitty_graphics == 1);
+    assert(p->sixel == 1);
+
+    /* Settling again is a no-op: one verdict, one callback. */
+    tui_runtime_probe_settle(rt);
+
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
+/* ...while the default (a zeroed config) still waits: a probe whose
+ * reply has not landed does not resolve on the first check. The contrast
+ * is the point — the deadline follows the config, not the call site. */
+static void test_probe_default_deadline_still_waits(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .output = out };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    reset_view_stub();
+    s_view_to_return.probe_terminal = 1;
+    tui_runtime_flush(rt);
+    tui_runtime_probe_check(rt);
+
+    const TuiTerminalProfile *p = tui_runtime_terminal_profile(rt);
+    assert(!p->resolved);
+
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
+/* The commit gate's guarantee holds under an unarmed deadline too: an
+ * outstanding probe that nothing can end is settled rather than awaited,
+ * so a staged IMAGE unit cannot be held forever. */
+static void test_probe_ensure_settles_an_unarmed_probe(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .output = out, .probe_timeout_ms = -1 };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    reset_view_stub();
+    s_view_to_return.probe_terminal = 1;
+    tui_runtime_flush(rt);
+    tui_runtime_probe_ensure(rt);
+
+    const TuiTerminalProfile *p = tui_runtime_terminal_profile(rt);
+    assert(p->resolved);
+
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
+/* ========================================================================
  * Cursor-visibility reconcile (the ConPTY strobe fix)
  *
  * A TUI repaints on its own cadence (a spinner tick is 10 Hz). When every
@@ -4388,6 +4485,9 @@ int main(void)
     RUN_TEST(test_kbd_change_pops_then_pushes);
     RUN_TEST(test_kbd_inline_declares_and_stops);
     RUN_TEST(test_kbd_legacy_and_text_only_declare_nothing);
+    RUN_TEST(test_probe_settle_resolves_from_a_fed_reply);
+    RUN_TEST(test_probe_default_deadline_still_waits);
+    RUN_TEST(test_probe_ensure_settles_an_unarmed_probe);
     RUN_TEST(test_flush_cursor_reconcile_inline_steady);
     RUN_TEST(test_flush_cursor_alt_swap_reestablishes);
     RUN_TEST(test_paint_steady_flush_delivers_once);

@@ -4,6 +4,19 @@ nacre NEWS
 Unreleased
 ----------
 
+runtime: the capability probe's deadline is the host's
+
+  `TuiRuntimeConfig.probe_timeout_ms` makes the capability probe's
+  deadline policy instead of a constant: 0 keeps the
+  TUI_TERM_PROBE_TIMEOUT_MS default, and a negative value arms none at
+  all — the probe then ends at the new `tui_runtime_probe_settle(rt)`,
+  the host's verb where the clock had one. That is the shape a harness
+  takes when it feeds the terminal's replies itself: a deadline that
+  resolves on its own would settle the probe on whichever flush came
+  first, not when the answer arrived. The transcript's commit gate
+  settles an unarmed probe rather than hold an IMAGE unit forever, so
+  the guarantee it exists for survives the config.
+
 runtime: the inline frame's row-0 CR is the plan's, not the content's
 
   An inline frame was column-correct only because every inline view

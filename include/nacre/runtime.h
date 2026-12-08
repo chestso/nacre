@@ -176,6 +176,18 @@ typedef struct TuiRuntimeConfig
      * the first byte is emitted. */
     TuiWidthModel width_model;
 
+    /* How long the terminal gets to answer the capability probe before
+     * the verdict is whatever arrived plus the environment hints
+     * (terminal_profile.h). 0 = TUI_TERM_PROBE_TIMEOUT_MS, so a zeroed
+     * config keeps the default. A NEGATIVE value arms no deadline at
+     * all: the probe stays outstanding until the host ends it with
+     * tui_runtime_probe_settle() — the shape a harness takes when it
+     * feeds the terminal's own replies, because a self-resolving
+     * deadline would settle the probe on whichever flush came first
+     * rather than when the answer arrived. The transcript's commit gate
+     * settles such a probe rather than hold an IMAGE unit forever. */
+    int probe_timeout_ms;
+
     /* Event loop callbacks (used by tui_runtime_run) */
     TuiFillIoSources fill_io_sources;        /* Declare I/O sources (per wait) */
     TuiOnIoReady on_io_ready;                /* Per-source: (handle, bits) fired */
@@ -521,8 +533,19 @@ void tui_runtime_probe_check(TuiRuntime *runtime);
 /* Guarantee a profile verdict right now (conservative resolution if no
  * probe is outstanding). The transcript commit gate calls this when it
  * is holding an IMAGE unit, so a gated batch can never deadlock against
- * a probe the component forgot to declare. */
+ * a probe the component forgot to declare — or against one whose host
+ * armed no deadline (probe_timeout_ms < 0): that one is settled with
+ * whatever has arrived. */
 void tui_runtime_probe_ensure(TuiRuntime *runtime);
+
+/* End the probe now with whatever the terminal has answered so far,
+ * exactly as the deadline would — the host's verb where the clock had
+ * one. Fires on_term_reply once; a no-op once the probe has a verdict
+ * (and on a probe that never started). Under probe_timeout_ms < 0 this
+ * is the only thing that ends the probe, so a host that arms no
+ * deadline must call it, from wherever it knows no further reply is
+ * coming: after feeding the terminal's answers itself, or on EOF. */
+void tui_runtime_probe_settle(TuiRuntime *runtime);
 
 /* Terminal capability profile accessor. The profile lives in
  * terminal_profile.h; declared here so runtime.h clients get it
