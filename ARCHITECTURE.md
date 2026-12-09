@@ -294,7 +294,7 @@ shipped (fixed 2026-10-19):**
   `out_write_count` (one per paint) is what tests assert. The paint
   section of `src/runtime.c` carries the same reasoning in code.
 
-Two boundaries are load-bearing and must not be collapsed:
+Four boundaries are load-bearing and must not be collapsed:
 
 - **Nacre owns the terminal; the app owns the meaning.** Nacre must never
   learn markdown. It ships only a blank-line default classifier;
@@ -320,6 +320,15 @@ Two boundaries are load-bearing and must not be collapsed:
   a consumer's state (a transcript, a session) in nacre's hands. A
   consumer that must assert what it asked for records the calls on its
   side, on the way to the sink.
+- **Retention is purpose-fit; it is never a history.** nacre keeps only
+  what rendering can still change: a stream's raw buffer is trimmed below
+  the watermark after every commit batch (the lowest offset any retained
+  structure references), and the alt-screen viewport's canvas is
+  materialized rows held for software scrolling — repaint math. Nothing
+  semantic is retained: no record of what the app asked for, no
+  conversation state, no exportable history. An inline-mode app therefore
+  gets no history from nacre at all — the host terminal's scrollback is
+  the display history, and any record worth keeping belongs to the app.
 
 **Carriage return** — `tui_msg_stream_text(id, text, len, reading)` takes a
 `TuiStreamReading` (msg.h) because the reading belongs to the PRODUCER of the
