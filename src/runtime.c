@@ -258,18 +258,20 @@ static long long runtime_now_ms(void)
 #endif
 }
 
-/* nacre's own tick cadence for a consumer that installs on_tick with no
- * get_tick_timeout_ms: the 100 ms period is anchored at the last
- * dispatch, reported as the remaining ETA. (A constant ETA would be
- * pushed out by every wake: the loop re-asks it after each one.) */
-#define TUI_DEFAULT_TICK_MS 100
-
-static int runtime_default_tick_eta(TuiRuntime *runtime)
+/* The probe's deadline as a wait cap: how long the event loop may
+ * sleep before it owes the probe a verdict check. -1 = no cap (no
+ * probe outstanding, or none armed — the host settles that one).
+ *
+ * nacre's own deadline, not a cadence: it ends with the probe, and it
+ * must hold even when the app declares nothing timed — the loop blocks
+ * indefinitely in that case, and a silent terminal must still reach
+ * its verdict while it lives (the teardown path resolves a probe the
+ * loop never got to). */
+static int runtime_probe_wait_ms(TuiRuntime *runtime)
 {
-    if (runtime->last_tick_ms == 0)
-        return 0; /* the first tick is immediate; the period starts there */
-    long long left = runtime->last_tick_ms + TUI_DEFAULT_TICK_MS -
-                     runtime_now_ms();
+    if (runtime->probe_state != 2 || runtime->probe_deadline_ms <= 0)
+        return -1;
+    long long left = runtime->probe_deadline_ms - runtime_now_ms();
     return left > 0 ? (int)left : 0;
 }
 
@@ -283,7 +285,10 @@ static int runtime_default_tick_eta(TuiRuntime *runtime)
  * iteration. 0 is "due now" and is dispatched: never substituted with
  * a default interval, which would stretch the app's event into a
  * cadence it did not ask for and poll the loop at full speed until it
- * elapsed. -1 is "nothing armed" (block; no tick).
+ * elapsed. -1 is "nothing armed" (block; no tick) — and with no
+ * get_tick_timeout_ms installed there is never a tick at all: the
+ * loop owns no cadence of its own, so a tick without a declared
+ * deadline is never due.
  *
  * Returns 1 when the tick dispatched: the loop paints what it
  * dispatched, so the caller folds this into its batch's dirty flag. */
@@ -294,7 +299,6 @@ static int runtime_tick_due(TuiRuntime *runtime, long long tick_at_ms)
     long long now = runtime_now_ms();
     if (now < tick_at_ms)
         return 0;
-    runtime->last_tick_ms = now;
     runtime->config.on_tick(runtime->config.event_data);
     return 1;
 }
@@ -1873,7 +1877,10 @@ int tui_runtime_run(TuiRuntime *runtime)
         }
 
         /* The tick's deadline: the app's ETA to its next timed event
-         * (-1: nothing armed, block without a tick). */
+         * (-1: nothing armed, block without a tick). With no
+         * get_tick_timeout_ms there is no deadline at all — the loop
+         * owns no cadence of its own, so it blocks until a key, an
+         * fd, a wake or a signal. */
         int timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             timeout_ms = runtime->config.get_tick_timeout_ms(
@@ -1881,7 +1888,7 @@ int tui_runtime_run(TuiRuntime *runtime)
             if (timeout_ms < 0)
                 timeout_ms = -1; /* Block indefinitely */
         } else {
-            timeout_ms = runtime_default_tick_eta(runtime);
+            timeout_ms = -1;
         }
         long long tick_at_ms =
             timeout_ms >= 0 ? runtime_now_ms() + timeout_ms : -1;
@@ -1892,6 +1899,13 @@ int tui_runtime_run(TuiRuntime *runtime)
         int esc_ms = tui_runtime_input_timeout_ms(runtime);
         if (esc_ms >= 0 && (wait_ms < 0 || esc_ms < wait_ms))
             wait_ms = esc_ms;
+
+        /* The probe's deadline caps the wait (runtime_probe_wait_ms):
+         * nacre's one deadline of its own, honored even when the app
+         * declares nothing timed. */
+        int probe_ms = runtime_probe_wait_ms(runtime);
+        if (probe_ms >= 0 && (wait_ms < 0 || probe_ms < wait_ms))
+            wait_ms = probe_ms;
 
         /* The post-wait batch: everything dispatched after the wait —
          * stdin bytes, external fds, the wakeup drain, the ESC expiry,
@@ -1981,10 +1995,11 @@ int tui_runtime_run(TuiRuntime *runtime)
         }
 
         /* The tick is due when ITS deadline has passed (see
-         * runtime_tick_due). The capability probe shares the tick as
-         * its deadline clock: a terminal that never answers must not
-         * hold the commit gate forever. A probe settling HERE fired
-         * on_term_reply — a dispatch, painted by the same flush. */
+         * runtime_tick_due). The probe check that follows resolves a
+         * probe whose deadline capped the wait — a terminal that
+         * never answers must not hold the commit gate forever. A
+         * probe settling HERE fired on_term_reply — a dispatch,
+         * painted by the same flush. */
         dispatched |= runtime_tick_due(runtime, tick_at_ms);
         int probe_before = runtime->probe_state;
         tui_runtime_probe_check(runtime);
@@ -2197,7 +2212,10 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (prewait)
             tui_runtime_flush(runtime);
 
-        /* The tick's deadline (see the Unix branch). */
+        /* The tick's deadline (see the Unix branch). With no
+         * get_tick_timeout_ms there is no deadline at all — the loop
+         * owns no cadence of its own, so it waits until stdin, an
+         * I/O slot, a wake or the probe's cap. */
         DWORD timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             int ms = runtime->config.get_tick_timeout_ms(
@@ -2207,7 +2225,7 @@ int tui_runtime_run(TuiRuntime *runtime)
             else
                 timeout_ms = (DWORD)ms;
         } else {
-            timeout_ms = (DWORD)runtime_default_tick_eta(runtime);
+            timeout_ms = INFINITE;
         }
         long long tick_at_ms = timeout_ms == INFINITE
                                    ? -1
@@ -2219,6 +2237,14 @@ int tui_runtime_run(TuiRuntime *runtime)
         int esc_ms = tui_runtime_input_timeout_ms(runtime);
         if (esc_ms >= 0 && (wait_ms == INFINITE || (DWORD)esc_ms < wait_ms))
             wait_ms = (DWORD)esc_ms;
+
+        /* The probe's deadline caps the wait (runtime_probe_wait_ms):
+         * nacre's one deadline of its own, honored even when the app
+         * declares nothing timed. */
+        int probe_ms = runtime_probe_wait_ms(runtime);
+        if (probe_ms >= 0 &&
+            (wait_ms == INFINITE || (DWORD)probe_ms < wait_ms))
+            wait_ms = (DWORD)probe_ms;
 
         /* The post-wait batch (see the Unix branch): everything
          * dispatched after the wait is painted by ONE flush at the
@@ -2308,8 +2334,9 @@ int tui_runtime_run(TuiRuntime *runtime)
         dispatched |= tui_runtime_input_expire(runtime);
 
         /* The tick is due when ITS deadline has passed (see the Unix
-         * branch). A probe settling HERE fired on_term_reply — a
-         * dispatch, painted by the same flush. */
+         * branch). The probe check that follows resolves a probe whose
+         * deadline capped the wait. A probe settling HERE fired
+         * on_term_reply — a dispatch, painted by the same flush. */
         dispatched |= runtime_tick_due(runtime, tick_at_ms);
         int probe_before = runtime->probe_state;
         tui_runtime_probe_check(runtime);

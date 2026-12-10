@@ -18,10 +18,10 @@
  *      complete, on_term_reply (TuiRuntimeConfig) fires and the
  *      runtime stops claiming replies.
  *   4. If no complete profile arrives within
- *      TUI_TERM_PROBE_TIMEOUT_MS of wall clock (checked on the event
- *      loop's tick), the profile resolves conservatively — no graphics
- *      — and on_term_reply fires anyway. Reaching a verdict is
- *      guaranteed: exactly one on_term_reply per probe.
+ *      TUI_TERM_PROBE_TIMEOUT_MS of wall clock (the deadline caps the
+ *      event loop's wait), the profile resolves conservatively — no
+ *      graphics — and on_term_reply fires anyway. Reaching a verdict
+ *      is guaranteed: exactly one on_term_reply per probe.
  *
  * The profile is only ever read through tui_runtime_terminal_profile(),
  * which never returns NULL. Before resolution it reports resolved = 0

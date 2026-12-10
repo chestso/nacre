@@ -114,7 +114,10 @@ typedef size_t (*TuiFillIoSources)(TuiIoSource *out, size_t cap,
 typedef void (*TuiOnIoReady)(intptr_t handle, unsigned ready,
                              void *user_data);
 
-/* Callback: the deadline named by TuiGetTickTimeoutMs has arrived */
+/* Callback: the deadline named by TuiGetTickTimeoutMs has arrived.
+ * A tick is a PAIR: on_tick names the event, get_tick_timeout_ms
+ * names when. The loop owns no cadence of its own — with no
+ * get_tick_timeout_ms installed, on_tick is never due. */
 typedef void (*TuiOnTick)(void *user_data);
 
 /* Return the ETA in ms to the next on_tick, or -1 to block with no
@@ -178,8 +181,10 @@ typedef struct TuiRuntimeConfig
 
     /* How long the terminal gets to answer the capability probe before
      * the verdict is whatever arrived plus the environment hints
-     * (terminal_profile.h). 0 = TUI_TERM_PROBE_TIMEOUT_MS, so a zeroed
-     * config keeps the default. A NEGATIVE value arms no deadline at
+     * (terminal_profile.h). The deadline caps the event loop's wait,
+     * so it holds even when the app declares nothing timed. 0 =
+     * TUI_TERM_PROBE_TIMEOUT_MS, so a zeroed config keeps the default.
+     * A NEGATIVE value arms no deadline at
      * all: the probe stays outstanding until the host ends it with
      * tui_runtime_probe_settle() — the shape a harness takes when it
      * feeds the terminal's own replies, because a self-resolving
@@ -279,12 +284,6 @@ struct TuiRuntime
     /* Tracked terminal state — diffed against TuiView each flush.
      * See TuiTermState above; the field-by-field reasoning lives there. */
     TuiTermState term;
-    /* Monotonic time (ms) of the last on_tick dispatch — a record, not
-     * the schedule. The schedule is the app's own ETA
-     * (get_tick_timeout_ms), turned into an absolute deadline each
-     * iteration: an early wake cannot fire or postpone it, and 0 means
-     * "due now" rather than "use the default interval". */
-    long long last_tick_ms;
     /* Monotonic time (ms) at which a parked lone ESC becomes the Escape
      * key; 0 when none is parked. Re-armed on every input batch. */
     long long esc_deadline_ms;

@@ -228,16 +228,16 @@ gate is a planner condition the executor never learns about.
 Subscriptions in nacre are config-struct callbacks set once at startup, not
 re-evaluated per update (terminal event sources are static):
 
-| Callback              | Purpose                                             |
-| --------------------- | --------------------------------------------------- |
-| `on_tick`             | Called every ~100ms select timeout                  |
-| `get_tick_timeout_ms` | Dynamic tick timeout (-1 = block indefinitely)      |
-| `on_resize`           | Terminal resized (width/height already updated)     |
-| `get_external_fd`     | Return an external FD to poll alongside stdin       |
-| `on_io_ready`         | An I/O source is ready for reading/writing          |
-| `on_stdin_processed`  | After stdin input is processed through the runtime  |
-| `cmd_handler`         | App command callback for custom commands            |
-| `clipboard_handler`   | Override OSC 52 clipboard (e.g. shell out to xclip) |
+| Callback              | Purpose                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `on_tick`             | Called at the app's declared ETA; without `get_tick_timeout_ms` it is never due — the loop owns no cadence |
+| `get_tick_timeout_ms` | Dynamic tick timeout (-1 = block indefinitely)                                                             |
+| `on_resize`           | Terminal resized (width/height already updated)                                                            |
+| `get_external_fd`     | Return an external FD to poll alongside stdin                                                              |
+| `on_io_ready`         | An I/O source is ready for reading/writing                                                                 |
+| `on_stdin_processed`  | After stdin input is processed through the runtime                                                         |
+| `cmd_handler`         | App command callback for custom commands                                                                   |
+| `clipboard_handler`   | Override OSC 52 clipboard (e.g. shell out to xclip)                                                        |
 
 ## Clipboard
 
@@ -601,11 +601,14 @@ terminal once: kitty graphics query + `CSI ? u` (keyboard flags) + DA1 +
 `CSI 16 t` + XTVERSION, emitted ahead of that frame's content. Replies are
 decoded as they arrive; `TUI_MSG_TERM_REPLY` is not posted to the component
 (the runtime consumes it). `TuiRuntimeConfig::on_term_reply` fires exactly
-once: on the probe's deadline (checked on the tick) or on loop exit, so a
+once: on the probe's deadline or on loop exit, so a
 vanished or silent terminal still reaches a verdict. The deadline — not
 one particular reply — is the completion signal, because the terminal
 answers in FIFO order and resolving on any single reply would discard the
-ones still in flight. It is the host's policy, not a constant:
+ones still in flight. The deadline caps the event loop's wait — it holds
+even when the app declares nothing timed, so a silent terminal reaches
+its verdict while the loop lives, and loop exit resolves any probe the
+loop never got to. It is the host's policy, not a constant:
 `TuiRuntimeConfig::probe_timeout_ms` sets it (0 = the
 `TUI_TERM_PROBE_TIMEOUT_MS` default, negative = arm none, so the probe
 ends only when the host says so via `tui_runtime_probe_settle`). A

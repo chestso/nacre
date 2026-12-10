@@ -988,6 +988,35 @@ static void tick_post_callback(void *data)
     }
 }
 
+/* The ETA for tests that install on_tick without caring when it
+ * fires (quit-via-post guards, deadlock guards). The loop owns no
+ * default cadence — a tick without a declared deadline is never due,
+ * so the deadline is the test's to declare. Declared as the contract
+ * demands: ONE armed deadline, reported as the time LEFT — a constant
+ * ETA is a fresh period every ask, and every early wake pushes the
+ * deadline out. test_fill_three_in_run proves why that matters: its
+ * closed fds make poll return POLLNVAL instantly, the loop spins hot,
+ * and a constant ETA would starve the tick forever. An expired period
+ * re-arms the next one — a spinner's cadence. */
+static long long s_eta_deadline_ms = 0;
+
+static long long tick_test_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int test_tick_eta_100(void *data)
+{
+    (void)data;
+    long long now = tick_test_now_ms();
+    if (s_eta_deadline_ms <= now)
+        s_eta_deadline_ms = now + 100;
+    long long left = s_eta_deadline_ms - now;
+    return left > 0 ? (int)left : 0;
+}
+
 static void test_post_wakes_event_loop(void)
 {
     FILE *devnull = fopen(DEVNULL, "w");
@@ -1005,6 +1034,7 @@ static void test_post_wakes_event_loop(void)
         .raw_mode = 0,
         .output = devnull,
         .on_tick = tick_post_callback,
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
 
     TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
@@ -1149,6 +1179,51 @@ static void test_run_delivers_lone_esc(void)
 }
 #endif
 
+/* The loop owns no cadence of its own: with on_tick installed but no
+ * get_tick_timeout_ms, the tick is never due — the loop blocks until
+ * a real event. The old loop substituted a 100 ms default (its first
+ * dispatch immediate), so the tick fired before the key ever
+ * arrived. */
+static int s_noeta_ticks = 0;
+
+static void noeta_tick(void *data)
+{
+    (void)data;
+    s_noeta_ticks++;
+}
+
+static void test_tick_without_an_eta_is_never_due(void)
+{
+    FILE *devnull = fopen(DEVNULL, "w");
+    assert(devnull != NULL);
+
+    int stdin_pipe[2];
+    assert(pipe(stdin_pipe) == 0);
+    int orig_stdin = dup(STDIN_FILENO);
+    dup2(stdin_pipe[0], STDIN_FILENO);
+    assert(write(stdin_pipe[1], "\033", 1) == 1);
+
+    s_noeta_ticks = 0;
+    TuiRuntimeConfig cfg = {
+        .raw_mode = 0,
+        .output = devnull,
+        .on_tick = noeta_tick,
+    };
+    TuiRuntime *rt = tui_runtime_create(&esc_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    assert(tui_runtime_run(rt) == 0);
+    assert(((EscModel *)tui_runtime_model(rt))->escapes == 1);
+    assert(s_noeta_ticks == 0); /* no default cadence stood in */
+
+    dup2(orig_stdin, STDIN_FILENO);
+    close(orig_stdin);
+    close(stdin_pipe[0]);
+    close(stdin_pipe[1]);
+    tui_runtime_free(rt);
+    fclose(devnull);
+}
+
 /* ========================================================================
  * External-FD subscriptions: fill-count contract
  * ======================================================================== */
@@ -1217,6 +1292,7 @@ static void test_fill_zero_in_run(void)
         .fill_io_sources = fill_zero,
         .on_io_ready = dummy_on_ready,
         .on_tick = tick_post_callback,
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
     TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
     assert(rt != NULL);
@@ -1252,6 +1328,7 @@ static void test_fill_overflow_clamps(void)
             .output = devnull,
             .fill_io_sources = fill_overflow,
             .on_tick = tick_post_callback,
+            .get_tick_timeout_ms = test_tick_eta_100,
         };
         TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
         assert(rt != NULL);
@@ -1375,13 +1452,6 @@ static TuiRuntime *s_zero_eta_rt = NULL;
 static int s_zero_eta_count = 0;
 static long long s_zero_eta_last_ms = 0;
 static long long s_zero_eta_gap_ms = -1;
-
-static long long tick_test_now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
 
 static int zero_eta_timeout(void *data)
 {
@@ -1767,6 +1837,7 @@ static void test_fill_three_in_run(void)
             .fill_io_sources = fill_three,
             .on_io_ready = dummy_on_ready,
             .on_tick = tick_post_callback,
+            .get_tick_timeout_ms = test_tick_eta_100,
         };
         TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
         assert(rt != NULL);
@@ -1993,6 +2064,7 @@ static void test_two_socket_subscriptions(void)
         .fill_io_sources = two_sock_fill,
         .on_io_ready = two_sock_ready,
         .on_tick = two_sock_tick, /* deadlock guard only */
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
     TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
     assert(rt != NULL);
@@ -2132,6 +2204,7 @@ static void test_handle_source_dispatch(void)
         .fill_io_sources = hsrc_fill,
         .on_io_ready = hsrc_ready,
         .on_tick = hsrc_tick,
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
     TuiRuntime *rt = tui_runtime_create(&hsrc_component, NULL, &cfg);
     assert(rt != NULL);
@@ -2301,6 +2374,7 @@ static void test_socket_write_interest_on_a_connected_socket(void)
         .fill_io_sources = wwsock_fill,
         .on_io_ready = wwsock_ready,
         .on_tick = wwsock_tick,
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
     TuiRuntime *rt = tui_runtime_create(&wwsock_component, NULL, &cfg);
     assert(rt != NULL);
@@ -2477,6 +2551,7 @@ static void test_socket_read_interest_with_pending_data(void)
         .fill_io_sources = rwsock_fill,
         .on_io_ready = rwsock_ready,
         .on_tick = rwsock_tick,
+        .get_tick_timeout_ms = test_tick_eta_100,
     };
     TuiRuntime *rt = tui_runtime_create(&rwsock_component, NULL, &cfg);
     assert(rt != NULL);
@@ -4720,6 +4795,7 @@ int main(void)
     RUN_TEST(test_esc_sequence_in_time_is_not_escape);
 #ifndef _WIN32
     RUN_TEST(test_run_delivers_lone_esc);
+    RUN_TEST(test_tick_without_an_eta_is_never_due);
 #endif
     RUN_TEST(test_fill_zero_in_run);
     RUN_TEST(test_fill_overflow_clamps);
