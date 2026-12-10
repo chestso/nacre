@@ -1017,7 +1017,7 @@ static int test_tick_eta_100(void *data)
     return left > 0 ? (int)left : 0;
 }
 
-static void test_post_wakes_event_loop(void)
+static void test_post_from_a_tick_is_drained_in_the_same_iteration(void)
 {
     FILE *devnull = fopen(DEVNULL, "w");
     assert(devnull != NULL);
@@ -1041,8 +1041,10 @@ static void test_post_wakes_event_loop(void)
     assert(rt != NULL);
     s_tick_runtime = rt;
 
-    /* Run — on_tick fires after 100ms, posts a message, wakeup pipe
-     * fires, drain processes it, component quits */
+    /* Run — on_tick fires at the declared deadline, posts a message;
+     * the batch drain processes it (and the quit it carries) in the
+     * SAME iteration, before the batch's one paint. No wake exists:
+     * an event's messages are its own batch's. */
     int result = tui_runtime_run(rt);
     assert(result == 0);
 
@@ -4785,7 +4787,7 @@ int main(void)
 
 #ifndef _WIN32
     RUN_TEST(test_runtime_run_immediate_quit);
-    RUN_TEST(test_post_wakes_event_loop);
+    RUN_TEST(test_post_from_a_tick_is_drained_in_the_same_iteration);
     RUN_TEST(test_tick_follows_the_configured_interval);
     RUN_TEST(test_zero_eta_fires_now);
     RUN_TEST(test_tick_ignores_early_wakes);

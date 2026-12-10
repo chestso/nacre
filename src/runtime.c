@@ -1630,7 +1630,27 @@ static void runtime_drain_wakeup(TuiRuntime *rt)
 
 /* --- Message/Command scheduling API --- */
 
-/* Post a message to be processed on the next event loop iteration */
+/* Drain the queues when anything is pending. A batch's dispatches may
+ * post — on_tick, on_io_ready, on_resize are events, and an event's
+ * messages are processed before that batch's one paint, the Elm
+ * per-event loop: a Msg produced while handling an event is dispatched
+ * (and its view painted) in the same cycle, not deferred to a later
+ * wake. Returns whether anything was queued. */
+static int runtime_drain_posted(TuiRuntime *runtime)
+{
+    if (runtime->msg_queue_count == 0 && runtime->cmd_queue_count == 0)
+        return 0;
+    tui_runtime_drain(runtime);
+    return 1;
+}
+
+/* Post a message to be processed by the batch drain: an update
+ * posted from a loop callback (on_tick, on_io_ready, on_resize) is
+ * dispatched and painted in the SAME iteration — the loop drains
+ * every batch. There is no wake to make; a thread outside the loop
+ * does not get its post seen by waiting — it declares its own source
+ * (fill_io_sources, the subscription idiom) and posts from
+ * on_io_ready, on the loop thread. */
 void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg)
 {
     if (!runtime)
@@ -1649,11 +1669,11 @@ void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg)
     }
 
     runtime->msg_queue[runtime->msg_queue_count++] = msg;
-    runtime_wakeup(runtime);
 }
 
 /* Defer a command for asynchronous execution by the runtime; any
- * resulting message flows back through update(). */
+ * resulting message flows back through update(). Scheduled by the
+ * batch drain, like post(). */
 void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd)
 {
     if (!runtime || !cmd)
@@ -1674,7 +1694,6 @@ void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd)
     }
 
     runtime->cmd_queue[runtime->cmd_queue_count++] = cmd;
-    runtime_wakeup(runtime);
 }
 
 /* Process all pending queued commands and messages (swap-and-drain) */
@@ -1800,6 +1819,11 @@ int tui_runtime_run(TuiRuntime *runtime)
     s_active_runtime = runtime;
     atexit(runtime_atexit_cleanup);
 
+    /* The batch rule starts here: on_resize (or an update it ran) may
+     * have posted — drain before the first paint so nothing crosses
+     * the first wait. */
+    runtime_drain_posted(runtime);
+
     /* Start terminal mode (alt screen, mouse, keyboard) */
     tui_runtime_start(runtime);
     tui_runtime_flush(runtime);
@@ -1820,6 +1844,10 @@ int tui_runtime_run(TuiRuntime *runtime)
                 runtime->config.on_resize(runtime->term_width,
                                           runtime->term_height,
                                           runtime->config.event_data);
+            /* The resize batch's dispatches may have posted: drain
+             * into this batch's paint — no dispatched event crosses
+             * the wait unpainted. */
+            runtime_drain_posted(runtime);
             tui_runtime_flush(runtime);
         }
 
@@ -1843,24 +1871,16 @@ int tui_runtime_run(TuiRuntime *runtime)
 
         /* Wait core: poll(2) — array-native for the subscription
          * slots, POLLOUT first-class, no FD_SETSIZE ceiling.
-         * Slots: stdin, wakeup pipe, one per declared source.  On
+         * Slots: stdin, one per declared source.  On
          * POSIX every source is a descriptor (TUI_SRC_FD); a source
          * of any other kind is not waitable here and is skipped. */
-        struct pollfd fds[2 + TUI_IO_SOURCE_MAX];
+        struct pollfd fds[1 + TUI_IO_SOURCE_MAX];
         nfds_t n_fds = 0;
 
         fds[n_fds].fd = STDIN_FILENO;
         fds[n_fds].events = POLLIN;
         fds[n_fds].revents = 0;
         nfds_t idx_stdin = n_fds++;
-
-        nfds_t idx_wakeup = (nfds_t)-1;
-        if (runtime->wakeup_pipe[0] >= 0) {
-            fds[n_fds].fd = runtime->wakeup_pipe[0];
-            fds[n_fds].events = POLLIN;
-            fds[n_fds].revents = 0;
-            idx_wakeup = n_fds++;
-        }
 
         for (size_t i = 0; i < ext_n; i++) {
             ext_idx[i] = (nfds_t)-1;
@@ -1880,7 +1900,7 @@ int tui_runtime_run(TuiRuntime *runtime)
          * (-1: nothing armed, block without a tick). With no
          * get_tick_timeout_ms there is no deadline at all — the loop
          * owns no cadence of its own, so it blocks until a key, an
-         * fd, a wake or a signal. */
+         * fd or a signal. */
         int timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             timeout_ms = runtime->config.get_tick_timeout_ms(
@@ -1983,17 +2003,6 @@ int tui_runtime_run(TuiRuntime *runtime)
             }
         }
 
-        /* Wakeup pipe ready — drain queued messages/commands. A
-         * readable wakeup is itself the app's "state changed outside
-         * the event system" signal (tui_runtime_wakeup with nothing
-         * queued — see runtime.h), so it counts as dispatched even
-         * when the drain finds nothing queued. */
-        if (ready > 0 && idx_wakeup != (nfds_t)-1 &&
-            (fds[idx_wakeup].revents & POLLIN)) {
-            tui_runtime_drain(runtime);
-            dispatched = 1;
-        }
-
         /* The tick is due when ITS deadline has passed (see
          * runtime_tick_due). The probe check that follows resolves a
          * probe whose deadline capped the wait — a terminal that
@@ -2005,6 +2014,12 @@ int tui_runtime_run(TuiRuntime *runtime)
         tui_runtime_probe_check(runtime);
         if (probe_before == 2 && runtime->probe_state == 3)
             dispatched = 1;
+
+        /* The batch's posted messages: everything dispatched above may
+         * have posted, and an event's messages are processed before
+         * the batch's one paint — the Elm per-event loop, no wake
+         * machinery in between. */
+        dispatched |= runtime_drain_posted(runtime);
 
         /* The batch's one paint: nothing dispatched above crosses the
          * next wait unpainted, and nothing undispatched is repainted. */
@@ -2078,6 +2093,11 @@ int tui_runtime_run(TuiRuntime *runtime)
     }
     runtime->io_count = 0;
 
+    /* The batch rule starts here (see the Unix branch): on_resize may
+     * have posted — drain before the first paint so nothing crosses
+     * the first wait. */
+    runtime_drain_posted(runtime);
+
     /* Start terminal mode */
     tui_runtime_start(runtime);
     tui_runtime_flush(runtime);
@@ -2087,22 +2107,15 @@ int tui_runtime_run(TuiRuntime *runtime)
                                          runtime, 0, NULL);
 
     while (runtime->running) {
-        /* Budget: stdin + wakeup + TUI_IO_SOURCE_MAX slots = 34
+        /* Budget: stdin + TUI_IO_SOURCE_MAX slots = 33
          * handles, well under MAXIMUM_WAIT_OBJECTS (64). */
-        HANDLE handles[2 + TUI_IO_SOURCE_MAX];
+        HANDLE handles[1 + TUI_IO_SOURCE_MAX];
         DWORD n_handles = 0;
-        DWORD idx_stdin, idx_wakeup;
+        DWORD idx_stdin;
         DWORD idx_ext[TUI_IO_SOURCE_MAX];
 
         handles[n_handles] = runtime->stdin_event;
         idx_stdin = n_handles++;
-
-        if (runtime->wakeup_event) {
-            handles[n_handles] = runtime->wakeup_event;
-            idx_wakeup = n_handles++;
-        } else {
-            idx_wakeup = (DWORD)-1;
-        }
 
         /* Fill the I/O-source subscriptions for this wait, then
          * reconcile: a socket slot whose (handle, flags, kind) changed
@@ -2208,14 +2221,17 @@ int tui_runtime_run(TuiRuntime *runtime)
          * connect and the first binding was dispatched above, and no
          * dispatched event may cross the wait unpainted — the wait may
          * block indefinitely. Previously this dispatch was invisible
-         * until the next keystroke. */
+         * until the next keystroke. The fill's dispatches may have
+         * posted: drain into this batch's paint too. */
+        if (runtime_drain_posted(runtime))
+            prewait = 1;
         if (prewait)
             tui_runtime_flush(runtime);
 
         /* The tick's deadline (see the Unix branch). With no
          * get_tick_timeout_ms there is no deadline at all — the loop
          * owns no cadence of its own, so it waits until stdin, an
-         * I/O slot, a wake or the probe's cap. */
+         * I/O slot or the probe's cap. */
         DWORD timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             int ms = runtime->config.get_tick_timeout_ms(
@@ -2279,15 +2295,6 @@ int tui_runtime_run(TuiRuntime *runtime)
             }
             /* Tell reader thread we consumed the data — it can read more */
             SetEvent(runtime->stdin_consumed);
-        } else if (idx_wakeup != (DWORD)-1 &&
-                   wait == WAIT_OBJECT_0 + idx_wakeup) {
-            /* Wakeup event. A readable wakeup is itself the app's
-             * "state changed outside the event system" signal (a wake
-             * with nothing queued — see runtime.h), so it counts as
-             * dispatched even when the drain finds nothing queued. */
-            ResetEvent(runtime->wakeup_event);
-            tui_runtime_drain(runtime);
-            dispatched = 1;
         } else if (wait != WAIT_TIMEOUT && wait < WAIT_OBJECT_0 + n_handles) {
             /* An I/O slot signaled — find which one and dispatch PER
              * source. A socket slot maps its network events to ready
@@ -2342,6 +2349,11 @@ int tui_runtime_run(TuiRuntime *runtime)
         tui_runtime_probe_check(runtime);
         if (probe_before == 2 && runtime->probe_state == 3)
             dispatched = 1;
+
+        /* The batch's posted messages (see the Unix branch): an
+         * event's messages are processed before the batch's one
+         * paint. */
+        dispatched |= runtime_drain_posted(runtime);
 
         /* The batch's one paint (see the Unix branch): nothing
          * dispatched above crosses the next wait unpainted, and
