@@ -1573,25 +1573,13 @@ void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd)
 
 /* --- Message/Command scheduling API --- */
 
-/* Drain the queues when anything is pending. A batch's dispatches may
- * post — on_tick, on_io_ready, on_resize are events, and an event's
- * messages are processed before that batch's one paint, the Elm
- * per-event loop: a Msg produced while handling an event is dispatched
- * (and its view painted) in the same cycle, not deferred to a later
- * wake. Returns whether anything was queued. */
-static int runtime_drain_posted(TuiRuntime *runtime)
-{
-    if (runtime->msg_queue_count == 0 && runtime->cmd_queue_count == 0)
-        return 0;
-    tui_runtime_drain(runtime);
-    return 1;
-}
-
-/* Post a message to be processed by the batch drain: an update
- * posted from a loop callback (on_tick, on_io_ready, on_resize) is
- * dispatched and painted in the SAME iteration — the loop drains
- * every batch. There is no wake to make; a thread outside the loop
- * does not get its post seen by waiting — it declares its own source
+/* Post a message to the mailbox: it is delivered by the NEXT round —
+ * the first dispatch of the following turn, the loop's wait being 0
+ * while anything is queued. This is Elm's async delivery: a Msg
+ * produced while handling an event is a future event, never a
+ * re-entrant call; update() returns before it runs, and each
+ * delivery paints in its own turn. A thread outside the loop does
+ * not get its post seen by waiting — it declares its own source
  * (fill_io_sources, the subscription idiom) and posts from
  * on_io_ready, on the loop thread. */
 void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg)
@@ -1614,9 +1602,8 @@ void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg)
     runtime->msg_queue[runtime->msg_queue_count++] = msg;
 }
 
-/* Defer a command for asynchronous execution by the runtime; any
- * resulting message flows back through update(). Scheduled by the
- * batch drain, like post(). */
+/* Defer a command to the mailbox, delivered by the next round like
+ * post(); any resulting message flows back through update(). */
 void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd)
 {
     if (!runtime || !cmd)
@@ -1639,69 +1626,82 @@ void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd)
     runtime->cmd_queue[runtime->cmd_queue_count++] = cmd;
 }
 
-/* Process all pending queued commands and messages (swap-and-drain).
- * The loop calls this at every batch (runtime_drain_posted); an
- * embedding consumer calls it from its own event loop, where IT is
- * the loop. */
+/* One round of the mailbox: swap-and-process what the queues hold
+ * NOW — once. Posts made during the round (an update's Cmd handler
+ * posting) land in the fresh queues and are the NEXT round's: a post
+ * is delivered by the following turn, never re-entered into the
+ * update that posted it. Commands run before messages; both keep
+ * FIFO order within the round.
+ *
+ * The loop calls this as its FIRST post-wait dispatch whenever
+ * anything is queued (the wait is 0 while it is), so a post costs one
+ * bare turn — the event loop is the scheduler Elm's runtime is. An
+ * embedding consumer calls it once per its own turn; the
+ * loop-thread-only posting contract is what makes the queue count a
+ * safe ready bit. */
 void tui_runtime_drain(TuiRuntime *runtime)
 {
     if (!runtime)
         return;
 
-    for (;;) {
-        /* Snapshot and swap command queue */
-        TuiCmd **snap_cmds = NULL;
-        int snap_cmd_count = 0;
+    /* Snapshot and swap command queue */
+    TuiCmd **snap_cmds = NULL;
+    int snap_cmd_count = 0;
 
-        if (runtime->cmd_queue_count > 0) {
-            snap_cmds = runtime->cmd_queue;
-            snap_cmd_count = runtime->cmd_queue_count;
+    if (runtime->cmd_queue_count > 0) {
+        snap_cmds = runtime->cmd_queue;
+        snap_cmd_count = runtime->cmd_queue_count;
 
-            /* Install fresh empty queue */
-            runtime->cmd_queue =
-                (TuiCmd **)malloc(QUEUE_INITIAL_CAP * sizeof(TuiCmd *));
-            runtime->cmd_queue_count = 0;
-            runtime->cmd_queue_cap =
-                runtime->cmd_queue ? QUEUE_INITIAL_CAP : 0;
-        }
-
-        /* Snapshot and swap message queue */
-        TuiMsg *snap_msgs = NULL;
-        int snap_msg_count = 0;
-
-        if (runtime->msg_queue_count > 0) {
-            snap_msgs = runtime->msg_queue;
-            snap_msg_count = runtime->msg_queue_count;
-
-            /* Install fresh empty queue */
-            runtime->msg_queue =
-                (TuiMsg *)malloc(QUEUE_INITIAL_CAP * sizeof(TuiMsg));
-            runtime->msg_queue_count = 0;
-            runtime->msg_queue_cap =
-                runtime->msg_queue ? QUEUE_INITIAL_CAP : 0;
-        }
-
-        /* Nothing to process — done */
-        if (snap_cmd_count == 0 && snap_msg_count == 0)
-            break;
-
-        /* Execute commands first (direct side effects) */
-        for (int i = 0; i < snap_cmd_count; i++)
-            execute_cmd(runtime, snap_cmds[i]);
-        free(snap_cmds);
-
-        /* Process messages through update() */
-        for (int i = 0; i < snap_msg_count; i++) {
-            tui_runtime_send(runtime, snap_msgs[i]);
-            /* posted messages may own heap payloads (stream text,
-             * paste buffers); free after dispatch, per the msg.h
-             * ownership contract */
-            tui_msg_free(&snap_msgs[i]);
-        }
-        free(snap_msgs);
-
-        /* Loop again if processing enqueued more items */
+        /* Install fresh empty queue */
+        runtime->cmd_queue =
+            (TuiCmd **)malloc(QUEUE_INITIAL_CAP * sizeof(TuiCmd *));
+        runtime->cmd_queue_count = 0;
+        runtime->cmd_queue_cap =
+            runtime->cmd_queue ? QUEUE_INITIAL_CAP : 0;
     }
+
+    /* Snapshot and swap message queue */
+    TuiMsg *snap_msgs = NULL;
+    int snap_msg_count = 0;
+
+    if (runtime->msg_queue_count > 0) {
+        snap_msgs = runtime->msg_queue;
+        snap_msg_count = runtime->msg_queue_count;
+
+        /* Install fresh empty queue */
+        runtime->msg_queue =
+            (TuiMsg *)malloc(QUEUE_INITIAL_CAP * sizeof(TuiMsg));
+        runtime->msg_queue_count = 0;
+        runtime->msg_queue_cap =
+            runtime->msg_queue ? QUEUE_INITIAL_CAP : 0;
+    }
+
+    /* Nothing queued — the round is empty */
+    if (snap_cmd_count == 0 && snap_msg_count == 0)
+        return;
+
+    /* Execute commands first (direct side effects) */
+    for (int i = 0; i < snap_cmd_count; i++)
+        execute_cmd(runtime, snap_cmds[i]);
+    free(snap_cmds);
+
+    /* Process messages through update() */
+    for (int i = 0; i < snap_msg_count; i++) {
+        tui_runtime_send(runtime, snap_msgs[i]);
+        /* posted messages may own heap payloads (stream text,
+         * paste buffers); free after dispatch, per the msg.h
+         * ownership contract */
+        tui_msg_free(&snap_msgs[i]);
+    }
+    free(snap_msgs);
+}
+
+/* The mailbox's ready bit: is a round owed? Queues are touched only
+ * on the loop thread (the posting contract), so a plain count is the
+ * scheduler's readiness — no descriptor, no race. */
+static int runtime_mailbox_pending(TuiRuntime *runtime)
+{
+    return runtime->msg_queue_count > 0 || runtime->cmd_queue_count > 0;
 }
 
 /* Run the full event loop (blocking). Owns raw mode, signals, select().
@@ -1748,11 +1748,6 @@ int tui_runtime_run(TuiRuntime *runtime)
     s_active_runtime = runtime;
     atexit(runtime_atexit_cleanup);
 
-    /* The batch rule starts here: on_resize (or an update it ran) may
-     * have posted — drain before the first paint so nothing crosses
-     * the first wait. */
-    runtime_drain_posted(runtime);
-
     /* Start terminal mode (alt screen, mouse, keyboard) */
     tui_runtime_start(runtime);
     tui_runtime_flush(runtime);
@@ -1773,10 +1768,9 @@ int tui_runtime_run(TuiRuntime *runtime)
                 runtime->config.on_resize(runtime->term_width,
                                           runtime->term_height,
                                           runtime->config.event_data);
-            /* The resize batch's dispatches may have posted: drain
-             * into this batch's paint — no dispatched event crosses
-             * the wait unpainted. */
-            runtime_drain_posted(runtime);
+            /* The resize batch does not drain: a post it made is the
+             * mailbox's, delivered by the next round (the wait below
+             * is 0 while anything is queued). */
             tui_runtime_flush(runtime);
         }
 
@@ -1856,15 +1850,24 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (probe_ms >= 0 && (wait_ms < 0 || probe_ms < wait_ms))
             wait_ms = probe_ms;
 
-        /* The post-wait batch: everything dispatched after the wait —
-         * stdin bytes, external fds, the ESC expiry, the tick, the
-         * probe verdict, the posted-message drain — is painted by ONE
-         * flush at the bottom of this iteration. No dispatched event
-         * may cross the next wait unpainted; per-dispatch flushes
-         * would instead publish, under ConPTY, intermediate frames
-         * this same iteration overwrites (each delivery is a presented
-         * frame). `dispatched` is the batch's dirty flag: an iteration
-         * that dispatched nothing delivers nothing. */
+        /* The mailbox's ready bit caps the wait to 0: a queued post
+         * is a dispatch source of its own, so the loop must not sleep
+         * on it. Delivery is the NEXT turn's round — prompt (a bare
+         * poll(0)), never blocked, never re-entrant. */
+        int mailbox = runtime_mailbox_pending(runtime);
+        if (mailbox)
+            wait_ms = 0;
+
+        /* The post-wait batch: the mailbox round first (oldest owed
+         * delivery), then everything the wait brought — stdin bytes,
+         * external fds, the ESC expiry, the tick, the probe verdict.
+         * All of it is painted by ONE flush at the bottom of this
+         * iteration; no dispatched event crosses the next wait
+         * unpainted, and per-dispatch flushes would publish, under
+         * ConPTY, intermediate frames this same iteration overwrites
+         * (each delivery is a presented frame). `dispatched` is the
+         * batch's dirty flag: an iteration that dispatched nothing
+         * delivers nothing. */
         int dispatched = 0;
 
         int ready = poll(fds, n_fds, wait_ms);
@@ -1873,6 +1876,15 @@ int tui_runtime_run(TuiRuntime *runtime)
             if (errno == EINTR)
                 continue; /* Will check signal flags next iteration */
             break;        /* Real error */
+        }
+
+        /* The mailbox round — the first post-wait dispatch. Posts
+         * made during it (an update's Cmd handler) land in the fresh
+         * queues and are the round after THIS one: one round per
+         * turn, the Elm scheduler's cadence. */
+        if (mailbox) {
+            tui_runtime_drain(runtime);
+            dispatched = 1;
         }
 
         /* stdin ready. POLLHUP without POLLIN is a closed stdin with no
@@ -1944,14 +1956,10 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (probe_before == 2 && runtime->probe_state == 3)
             dispatched = 1;
 
-        /* The batch's posted messages: everything dispatched above may
-         * have posted, and an event's messages are processed before
-         * the batch's one paint — the Elm per-event loop, no wake
-         * machinery in between. */
-        dispatched |= runtime_drain_posted(runtime);
-
         /* The batch's one paint: nothing dispatched above crosses the
-         * next wait unpainted, and nothing undispatched is repainted. */
+         * next wait unpainted, and nothing undispatched is repainted.
+         * Posts made above are NOT here — they are the next round's,
+         * painted by their own turn. */
         if (dispatched)
             tui_runtime_flush(runtime);
     }
@@ -2020,11 +2028,6 @@ int tui_runtime_run(TuiRuntime *runtime)
         runtime->io_kinds[i] = -1;
     }
     runtime->io_count = 0;
-
-    /* The batch rule starts here (see the Unix branch): on_resize may
-     * have posted — drain before the first paint so nothing crosses
-     * the first wait. */
-    runtime_drain_posted(runtime);
 
     /* Start terminal mode */
     tui_runtime_start(runtime);
@@ -2149,10 +2152,13 @@ int tui_runtime_run(TuiRuntime *runtime)
          * connect and the first binding was dispatched above, and no
          * dispatched event may cross the wait unpainted — the wait may
          * block indefinitely. Previously this dispatch was invisible
-         * until the next keystroke. The fill's dispatches may have
-         * posted: drain into this batch's paint too. */
-        if (runtime_drain_posted(runtime))
+         * until the next keystroke. A post it made is the mailbox's:
+         * delivered by the next round's wait-0 (the Unix branch's
+         * shape — this branch adopts it next). */
+        if (runtime_mailbox_pending(runtime)) {
+            tui_runtime_drain(runtime);
             prewait = 1;
+        }
         if (prewait)
             tui_runtime_flush(runtime);
 
@@ -2278,10 +2284,13 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (probe_before == 2 && runtime->probe_state == 3)
             dispatched = 1;
 
-        /* The batch's posted messages (see the Unix branch): an
-         * event's messages are processed before the batch's one
-         * paint. */
-        dispatched |= runtime_drain_posted(runtime);
+        /* The batch's posted messages (see the Unix branch): drained
+         * at the batch's end until this branch adopts the mailbox
+         * round as the first post-wait dispatch. */
+        if (runtime_mailbox_pending(runtime)) {
+            tui_runtime_drain(runtime);
+            dispatched = 1;
+        }
 
         /* The batch's one paint (see the Unix branch): nothing
          * dispatched above crosses the next wait unpainted, and

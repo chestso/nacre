@@ -757,8 +757,12 @@ static void test_post_ordering(void)
     fclose(devnull);
 }
 
-/* Test reentrancy: posting a message from within update handler */
-static void test_post_reentrancy(void)
+/* The posting boundary: a post made from inside update() is a FUTURE
+ * event, never a re-entrant call. One round delivers the snapshot it
+ * took; the message update() posted while handling the first lands
+ * in the fresh queue and is the NEXT round's — update returns before
+ * it runs. Two rounds deliver both, in order. */
+static void test_post_from_update_is_delivered_by_the_next_round(void)
 {
     FILE *devnull = fopen(DEVNULL, "w");
     assert(devnull != NULL);
@@ -777,11 +781,17 @@ static void test_post_reentrancy(void)
     TuiMsg msg = tui_msg_custom(REENTRANT_MSG_FIRST, NULL);
     tui_runtime_post(rt, msg);
 
+    /* Round one: the first delivers; the second is still queued —
+     * update was never re-entered for it. */
     tui_runtime_drain(rt);
-
-    /* Both messages should have been processed */
     assert(m->first_received == 1);
+    assert(m->second_received == 0);
+    assert(rt->msg_queue_count == 1);
+
+    /* Round two: the post the first round's update made. */
+    tui_runtime_drain(rt);
     assert(m->second_received == 1);
+    assert(rt->msg_queue_count == 0);
 
     s_reentrant_runtime = NULL;
     tui_runtime_free(rt);
@@ -995,7 +1005,22 @@ static int test_tick_eta_100(void *data)
     return left > 0 ? (int)left : 0;
 }
 
-static void test_post_from_a_tick_is_drained_in_the_same_iteration(void)
+/* 100 ms until the tick has posted; -1 (block) after — the mailbox's
+ * ready bit is then the only thing that can end the run. */
+static int test_tick_eta_until_posted(void *data)
+{
+    (void)data;
+    if (s_tick_post_done)
+        return -1;
+    return 100;
+}
+
+/* A tick's post is delivered by the NEXT turn, by the mailbox's own
+ * wait-0 — not by the same iteration, not by any external event. The
+ * ETA goes to -1 (block) once the tick has posted, so NOTHING but the
+ * mailbox's ready bit can deliver the quit: the run ends promptly if
+ * the loop schedules the round itself, and hangs if it does not. */
+static void test_a_ticks_post_is_delivered_by_the_next_turn(void)
 {
     FILE *devnull = fopen(DEVNULL, "w");
     assert(devnull != NULL);
@@ -1007,27 +1032,34 @@ static void test_post_from_a_tick_is_drained_in_the_same_iteration(void)
     dup2(stdin_pipe[0], STDIN_FILENO);
 
     s_tick_post_done = 0;
+    s_eta_deadline_ms = 0;
 
     TuiRuntimeConfig cfg = {
         .raw_mode = 0,
         .output = devnull,
         .on_tick = tick_post_callback,
-        .get_tick_timeout_ms = test_tick_eta_100,
+        .get_tick_timeout_ms = test_tick_eta_until_posted,
     };
 
     TuiRuntime *rt = tui_runtime_create(&wakeup_component, NULL, &cfg);
     assert(rt != NULL);
     s_tick_runtime = rt;
 
-    /* Run — on_tick fires at the declared deadline, posts a message;
-     * the batch drain processes it (and the quit it carries) in the
-     * SAME iteration, before the batch's one paint. No wake exists:
-     * an event's messages are its own batch's. */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     int result = tui_runtime_run(rt);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
     assert(result == 0);
 
     WakeupModel *m = (WakeupModel *)tui_runtime_model(rt);
     assert(m->got_wakeup == 1);
+
+    long long elapsed_ms =
+        (long long)(t1.tv_sec - t0.tv_sec) * 1000 +
+        (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    /* the tick fired at 100 ms and the mailbox delivered immediately;
+     * 5 s is CI slack, an order under any deadline-driven delivery */
+    assert(elapsed_ms < 5000);
 
     /* Restore stdin */
     dup2(orig_stdin, STDIN_FILENO);
@@ -4743,7 +4775,7 @@ int main(void)
     RUN_TEST(test_post_null);
     RUN_TEST(test_schedule_null);
     RUN_TEST(test_post_ordering);
-    RUN_TEST(test_post_reentrancy);
+    RUN_TEST(test_post_from_update_is_delivered_by_the_next_round);
     RUN_TEST(test_commands_before_messages);
     RUN_TEST(test_queue_growth);
     RUN_TEST(test_schedule_quit);
@@ -4752,7 +4784,7 @@ int main(void)
 
 #ifndef _WIN32
     RUN_TEST(test_runtime_run_immediate_quit);
-    RUN_TEST(test_post_from_a_tick_is_drained_in_the_same_iteration);
+    RUN_TEST(test_a_ticks_post_is_delivered_by_the_next_turn);
     RUN_TEST(test_tick_follows_the_configured_interval);
     RUN_TEST(test_zero_eta_fires_now);
     RUN_TEST(test_tick_ignores_early_wakes);
