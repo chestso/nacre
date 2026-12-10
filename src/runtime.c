@@ -283,16 +283,20 @@ static int runtime_default_tick_eta(TuiRuntime *runtime)
  * iteration. 0 is "due now" and is dispatched: never substituted with
  * a default interval, which would stretch the app's event into a
  * cadence it did not ask for and poll the loop at full speed until it
- * elapsed. -1 is "nothing armed" (block; no tick). */
-static void runtime_tick_due(TuiRuntime *runtime, long long tick_at_ms)
+ * elapsed. -1 is "nothing armed" (block; no tick).
+ *
+ * Returns 1 when the tick dispatched: the loop paints what it
+ * dispatched, so the caller folds this into its batch's dirty flag. */
+static int runtime_tick_due(TuiRuntime *runtime, long long tick_at_ms)
 {
     if (!runtime->config.on_tick || tick_at_ms < 0)
-        return;
+        return 0;
     long long now = runtime_now_ms();
     if (now < tick_at_ms)
-        return;
+        return 0;
     runtime->last_tick_ms = now;
     runtime->config.on_tick(runtime->config.event_data);
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1889,6 +1893,17 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (esc_ms >= 0 && (wait_ms < 0 || esc_ms < wait_ms))
             wait_ms = esc_ms;
 
+        /* The post-wait batch: everything dispatched after the wait —
+         * stdin bytes, external fds, the wakeup drain, the ESC expiry,
+         * the tick, the probe verdict — is painted by ONE flush at the
+         * bottom of this iteration. No dispatched event may cross the
+         * next wait unpainted; per-dispatch flushes would instead
+         * publish, under ConPTY, intermediate frames this same
+         * iteration overwrites (each delivery is a presented frame).
+         * `dispatched` is the batch's dirty flag: an iteration that
+         * dispatched nothing delivers nothing. */
+        int dispatched = 0;
+
         int ready = poll(fds, n_fds, wait_ms);
 
         if (ready < 0) {
@@ -1910,7 +1925,7 @@ int tui_runtime_run(TuiRuntime *runtime)
                 if (runtime->config.on_stdin_processed)
                     runtime->config.on_stdin_processed(
                         runtime->config.event_data);
-                tui_runtime_flush(runtime);
+                dispatched = 1; /* painted by the batch's one flush */
             } else if (n == 0) {
                 /* EOF on stdin */
                 break;
@@ -1922,8 +1937,7 @@ int tui_runtime_run(TuiRuntime *runtime)
         /* The terminal went quiet with an ESC parked: it was the key. A
          * batch just processed above re-armed the deadline, so this only
          * fires after a full quiet timeout. */
-        if (tui_runtime_input_expire(runtime))
-            tui_runtime_flush(runtime);
+        dispatched |= tui_runtime_input_expire(runtime);
 
         /* External fds ready — one dispatch PER fd with activity.
          * POLLERR/POLLHUP/POLLNVAL arrive in revents even when not
@@ -1946,26 +1960,41 @@ int tui_runtime_run(TuiRuntime *runtime)
                     if (rev & POLLOUT)
                         fired |= TUI_IO_WRITE;
                 }
-                if (fired)
+                if (fired) {
                     runtime->config.on_io_ready(
                         ext[i].handle, fired & ext[i].flags,
                         runtime->config.event_data);
+                    dispatched = 1; /* painted by the batch's one flush */
+                }
             }
         }
 
-        /* Wakeup pipe ready — drain queued messages/commands */
+        /* Wakeup pipe ready — drain queued messages/commands. A
+         * readable wakeup is itself the app's "state changed outside
+         * the event system" signal (tui_runtime_wakeup with nothing
+         * queued — see runtime.h), so it counts as dispatched even
+         * when the drain finds nothing queued. */
         if (ready > 0 && idx_wakeup != (nfds_t)-1 &&
             (fds[idx_wakeup].revents & POLLIN)) {
             tui_runtime_drain(runtime);
-            tui_runtime_flush(runtime);
+            dispatched = 1;
         }
 
         /* The tick is due when ITS deadline has passed (see
          * runtime_tick_due). The capability probe shares the tick as
          * its deadline clock: a terminal that never answers must not
-         * hold the commit gate forever. */
-        runtime_tick_due(runtime, tick_at_ms);
+         * hold the commit gate forever. A probe settling HERE fired
+         * on_term_reply — a dispatch, painted by the same flush. */
+        dispatched |= runtime_tick_due(runtime, tick_at_ms);
+        int probe_before = runtime->probe_state;
         tui_runtime_probe_check(runtime);
+        if (probe_before == 2 && runtime->probe_state == 3)
+            dispatched = 1;
+
+        /* The batch's one paint: nothing dispatched above crosses the
+         * next wait unpainted, and nothing undispatched is repainted. */
+        if (dispatched)
+            tui_runtime_flush(runtime);
     }
 
     /* An unresolved probe must still reach a verdict (the callback is a

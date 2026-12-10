@@ -1559,6 +1559,190 @@ static void test_tick_ignores_early_wakes(void)
     fclose(devnull);
 }
 
+/* ========================================================================
+ * The loop paints what it dispatched
+ * ======================================================================== */
+
+/* A model the tick mutates directly — nevermore's spinner pattern,
+ * minus the self-wake every consumer owes today. The view renders the
+ * count, so the captured output records which states were ever
+ * painted. */
+typedef struct
+{
+    TuiModel base;
+    int count;
+} PaintModel;
+
+static TuiInitResult paint_init(void *config)
+{
+    (void)config;
+    PaintModel *m = calloc(1, sizeof(PaintModel));
+    m->base.type = 994;
+    return tui_init_result_none((TuiModel *)m);
+}
+
+static TuiUpdateResult paint_update(TuiModel *model, TuiMsg msg)
+{
+    (void)model;
+    if (msg.type == WAKEUP_MSG_TYPE)
+        return tui_update_result(tui_cmd_quit());
+    return tui_update_result_none();
+}
+
+static TuiView paint_view(const TuiModel *model, DynamicBuffer *out)
+{
+    char buf[32];
+    const PaintModel *m = (const PaintModel *)model;
+    snprintf(buf, sizeof(buf), "count %d\r\n", m->count);
+    dynamic_buffer_append_str(out, buf);
+    TuiView v = tui_view_default(out);
+    v.render_mode = TUI_RENDER_INLINE;
+    return v;
+}
+
+static TuiComponent paint_component = {
+    .init = paint_init,
+    .update = paint_update,
+    .view = paint_view,
+    .free = test_free,
+};
+
+/* The headline regression: a tick that mutates the model without
+ * posting or waking must still reach the terminal. nevermore shipped
+ * exactly this bug — a /model picker that opened at a fetch deadline,
+ * invisible until the keystroke that revealed it also dismissed it.
+ * The initial frame (count 0) and the quit iteration's (count 5) are
+ * flushed by explicit sites; the intermediate states exist in the
+ * output ONLY if the loop paints the ticks it dispatched. */
+static TuiRuntime *s_paint_rt = NULL;
+static int s_paint_ticks = 0;
+
+static void paint_tick(void *data)
+{
+    (void)data;
+    PaintModel *m = (PaintModel *)tui_runtime_model(s_paint_rt);
+    m->count++;
+    s_paint_ticks++;
+    if (s_paint_ticks == 5) {
+        TuiMsg msg = tui_msg_custom(WAKEUP_MSG_TYPE, NULL);
+        tui_runtime_post(s_paint_rt, msg);
+    }
+}
+
+static int paint_tick_eta(void *data)
+{
+    (void)data;
+    return 30;
+}
+
+static void test_loop_paints_a_tick_that_never_wakes_it(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+
+    int stdin_pipe[2];
+    assert(pipe(stdin_pipe) == 0);
+    int orig_stdin = dup(STDIN_FILENO);
+    dup2(stdin_pipe[0], STDIN_FILENO);
+
+    s_paint_ticks = 0;
+    TuiRuntimeConfig cfg = {
+        .raw_mode = 0,
+        .output = out,
+        .on_tick = paint_tick,
+        .get_tick_timeout_ms = paint_tick_eta,
+    };
+    TuiRuntime *rt = tui_runtime_create(&paint_component, NULL, &cfg);
+    assert(rt != NULL);
+    s_paint_rt = rt;
+
+    assert(tui_runtime_run(rt) == 0);
+
+    char buf[16384];
+    fflush(out);
+    rewind(out);
+    size_t n = fread(buf, 1, sizeof(buf) - 1, out);
+    buf[n] = '\0';
+
+    assert(strstr(buf, "count 1\r") != NULL);
+    assert(strstr(buf, "count 3\r") != NULL);
+    assert(strstr(buf, "count 5\r") != NULL);
+
+    dup2(orig_stdin, STDIN_FILENO);
+    close(orig_stdin);
+    close(stdin_pipe[0]);
+    close(stdin_pipe[1]);
+
+    s_paint_rt = NULL;
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
+/* One delivery per dispatched iteration, none for an idle one: each
+ * tick samples the delivery count, and the gap to the next tick is
+ * exactly the bottom flush of the tick's own iteration — a second
+ * flush anywhere (the old per-site cadence, or a repaint on an
+ * iteration that dispatched nothing, e.g. a poll wake a hair before
+ * the deadline) would make a gap of two. */
+static TuiRuntime *s_delivery_rt = NULL;
+static unsigned long s_delivery_writes[10];
+static int s_delivery_samples = 0;
+
+static void delivery_tick(void *data)
+{
+    (void)data;
+    if (s_delivery_samples < 10)
+        s_delivery_writes[s_delivery_samples++] =
+            s_delivery_rt->out_write_count;
+    if (s_delivery_samples == 6) {
+        TuiMsg msg = tui_msg_custom(WAKEUP_MSG_TYPE, NULL);
+        tui_runtime_post(s_delivery_rt, msg);
+    }
+}
+
+static int delivery_tick_eta(void *data)
+{
+    (void)data;
+    return 30;
+}
+
+static void test_one_delivery_per_dispatched_tick(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+
+    int stdin_pipe[2];
+    assert(pipe(stdin_pipe) == 0);
+    int orig_stdin = dup(STDIN_FILENO);
+    dup2(stdin_pipe[0], STDIN_FILENO);
+
+    s_delivery_samples = 0;
+    TuiRuntimeConfig cfg = {
+        .raw_mode = 0,
+        .output = out,
+        .on_tick = delivery_tick,
+        .get_tick_timeout_ms = delivery_tick_eta,
+    };
+    TuiRuntime *rt = tui_runtime_create(&paint_component, NULL, &cfg);
+    assert(rt != NULL);
+    s_delivery_rt = rt;
+
+    assert(tui_runtime_run(rt) == 0);
+    assert(s_delivery_samples == 6);
+
+    for (int k = 0; k + 1 < s_delivery_samples; k++)
+        assert(s_delivery_writes[k + 1] - s_delivery_writes[k] == 1);
+
+    dup2(orig_stdin, STDIN_FILENO);
+    close(orig_stdin);
+    close(stdin_pipe[0]);
+    close(stdin_pipe[1]);
+
+    s_delivery_rt = NULL;
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
 #endif /* !_WIN32 */
 
 /* Fill returning N entries: three slots survive a full wait cycle.
@@ -4530,6 +4714,8 @@ int main(void)
     RUN_TEST(test_tick_follows_the_configured_interval);
     RUN_TEST(test_zero_eta_fires_now);
     RUN_TEST(test_tick_ignores_early_wakes);
+    RUN_TEST(test_loop_paints_a_tick_that_never_wakes_it);
+    RUN_TEST(test_one_delivery_per_dispatched_tick);
     RUN_TEST(test_lone_esc_is_escape_after_timeout);
     RUN_TEST(test_esc_sequence_in_time_is_not_escape);
 #ifndef _WIN32
