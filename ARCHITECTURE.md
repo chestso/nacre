@@ -152,6 +152,16 @@ implemented in the parent's `update()`.
   loop declares its own wake source (an eventfd, a pipe, an auto-reset
   event) in `fill_io_sources` — the subscription idiom — and posts from
   `on_io_ready`, on the loop thread.
+- **Windows**: `WaitForMultipleObjects` over the same declared sources — a
+  per-slot `WSAEVENT` bound with `WSAEventSelect` for a socket, the app's own
+  handle for `TUI_SRC_HANDLE` (which must be auto-reset), and a rebind diff
+  when a slot's handle or flags change. A console input handle blocks in
+  `ReadFile` until a KEY event even when the wait signals it, so a background
+  reader thread does the blocking read and signals a manual-reset event the
+  loop waits on; that keeps sockets and other handles serviced while stdin is
+  idle. ConPTY pipe handles are detected and take raw bytes (VT sequences work
+  natively); on a real console, `SetConsoleMode` enables virtual-terminal
+  processing.
 
 ## The frame: reconcile → plan → execute
 
@@ -228,19 +238,22 @@ gate is a planner condition the executor never learns about.
 
 ## TuiRuntimeConfig callbacks
 
-Subscriptions in nacre are config-struct callbacks set once at startup, not
-re-evaluated per update (terminal event sources are static):
+The app installs them once, in the config struct. The runtime calls
+`fill_io_sources` before EVERY wait, so the declared set follows the model
+(the subscriptions function); the others fire on the event they name.
 
-| Callback              | Purpose                                                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `on_tick`             | Called at the app's declared ETA; without `get_tick_timeout_ms` it is never due — the loop owns no cadence |
-| `get_tick_timeout_ms` | Dynamic tick timeout (-1 = block indefinitely)                                                             |
-| `on_resize`           | Terminal resized (width/height already updated)                                                            |
-| `get_external_fd`     | Return an external FD to poll alongside stdin                                                              |
-| `on_io_ready`         | An I/O source is ready for reading/writing                                                                 |
-| `on_stdin_processed`  | After stdin input is processed through the runtime                                                         |
-| `cmd_handler`         | App command callback for custom commands                                                                   |
-| `clipboard_handler`   | Override OSC 52 clipboard (e.g. shell out to xclip)                                                        |
+| Callback              | Purpose                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `fill_io_sources`     | Declare the live I/O sources for the next wait (`{handle, flags, kind}`, up to `TUI_IO_SOURCE_MAX`) — re-asked every cycle |
+| `on_io_ready`         | One source is ready, with the interest bits the app declared                                                               |
+| `get_tick_timeout_ms` | ETA in ms to the next `on_tick` (-1 = nothing armed, 0 = due now)                                                          |
+| `on_tick`             | The app's own timed event; without `get_tick_timeout_ms` it is never due                                                   |
+| `on_resize`           | Terminal resized (width/height already updated)                                                                            |
+| `on_stdin_processed`  | After stdin input is processed through the runtime                                                                         |
+| `on_term_reply`       | The capability probe reached its verdict (fires once; post from it, don't commit)                                          |
+| `cmd_handler`         | Handle a `TuiCmd` the runtime does not perform itself (it takes ownership)                                                 |
+| `clipboard_handler`   | Override OSC 52 clipboard (e.g. shell out to xclip)                                                                        |
+| `event_data`          | The pointer every callback receives                                                                                        |
 
 ## Clipboard
 

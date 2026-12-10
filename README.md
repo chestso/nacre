@@ -7,14 +7,10 @@ A C library for building terminal user interfaces with the
 (Model-View-Update), translated into idiomatic C. nacre ships the whole stack
 in one package: a runtime, a style/layout system, and a component collection.
 
-The API is declarative by design: `view()` returns a `TuiView` that declares
-cursor placement, alt-screen, mouse mode, keyboard enhancements, focus
-reporting, bracketed paste, and window title each frame, and the runtime
-reconciles against tracked terminal state. Focus is message-driven
-(`TUI_MSG_FOCUS` / `TUI_MSG_BLUR`) and a value-typed `TuiStyle` covers
-colors, text attributes, padding/margin, alignment, and borders. A handful of
-legacy imperative setters remain marked `NACRE_DEPRECATED` with their
-declarative replacements documented inline.
+**[Using nacre](docs/USING-NACRE.md) is the guide**: build an app from
+nothing, see how a turn and a paint work, watch the Elm Architecture map onto
+C, and find out where it bends. It walks through
+[`docs/pulse.c`](docs/pulse.c), a complete app you can compile and run.
 
 ## Why "nacre"?
 
@@ -29,15 +25,14 @@ the treasure chest.
 
 nacre has three parts:
 
-**Runtime** (`TuiRuntime`) — The event loop that:
-
-- Receives input and converts it to messages
-- Calls your model's `update()` function
-- Executes returned commands
-- Calls `view()` to get a `TuiView` (content + terminal-mode declarations)
-- Reconciles the requested terminal state and writes the next frame
-- Supports two rendering modes: **alt-screen** (traditional full-screen TUI) and **inline** (renders in the primary buffer like Python's pyrepl — no alt screen, cursor-up + erase + repaint per frame)
-- Repeats
+**Runtime** (`TuiRuntime`) — owns the event loop, raw mode and signals.
+It converts input to messages, calls your `update()`, executes the commands
+that come back, calls `view()`, and reconciles the declared terminal state
+into one write per frame. Two rendering modes: **alt-screen** (full-screen)
+and **inline** (primary buffer, cursor-up repaint, like Python's pyrepl).
+Runs on Unix (poll, termios, signals) and Windows (ConPTY or a real console,
+`WaitForMultipleObjects` over the same declared sources — see
+[ARCHITECTURE.md](ARCHITECTURE.md) § Runtime modes).
 
 **Style** (`TuiStyle`) — A value-typed style record covering
 colors (ANSI / 256 / truecolor / adaptive), text attributes, padding/margin,
@@ -47,6 +42,46 @@ alignment, and borders. Composable without mutation.
 
 - `textinput` — Text input with history, completion, Unicode support, multi-line editing, soft-wrap, syntax-highlighting callback, focus-aware styling
 - `viewport` — Scrollable content area with software scrolling and tmux-style copy-mode
+- `list_popup`, `statusline` — completion popup and a one-row chrome composer
+- `stream` (`TuiTranscript`) — the streaming transcript: staged units, committed in one atomic write
+
+## Getting started
+
+```sh
+./autogen.sh && ./configure --prefix="$HOME/.local" && make && make install
+cc -o pulse docs/pulse.c $(pkg-config --cflags --libs nacre)
+./pulse
+```
+
+An app is one `TuiComponent`, and `update` is the only place state changes:
+
+```c
+typedef struct TuiComponent {
+  TuiInitResult (*init)(void *config);                        /* model + optional command */
+  TuiUpdateResult (*update)(TuiModel *model, TuiMsg msg);     /* handle a message */
+  TuiView (*view)(const TuiModel *model, DynamicBuffer *out); /* content + declared modes */
+  void (*free)(TuiModel *model);                              /* cleanup */
+} TuiComponent;
+```
+
+`view()` writes content rows and returns a `TuiView` declaring what the
+terminal should look like for that frame — render mode, mouse, keyboard
+flags, bracketed paste, cursor, window title. The runtime diffs those
+against the state it tracks, so there is no "enter alt screen" command to
+remember.
+
+### Where to read what
+
+| Topic                                                        | Read                                                                                                       |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Your first app, step by step                                 | [docs/USING-NACRE.md](docs/USING-NACRE.md) §1–2                                                            |
+| A turn, a paint, and why one paint is one write              | [docs/USING-NACRE.md](docs/USING-NACRE.md) §3                                                              |
+| `send` vs `post`, custom messages and commands               | [docs/USING-NACRE.md](docs/USING-NACRE.md) §1.3–1.4, §3.4                                                  |
+| Where the design departs from Elm                            | [docs/USING-NACRE.md](docs/USING-NACRE.md) §4                                                              |
+| Internals: core types, components, the frame, the parser     | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                         |
+| Building, configure flags, Windows/MSYS2, tests, conventions | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                         |
+| Message, command and view types                              | [`msg.h`](include/nacre/msg.h), [`cmd.h`](include/nacre/cmd.h), [`component.h`](include/nacre/component.h) |
+| Every runtime knob, in the source's own words                | [`include/nacre/runtime.h`](include/nacre/runtime.h)                                                       |
 
 ## Philosophy
 
@@ -90,251 +125,6 @@ makes pragmatic choices:
 - **Value-typed styles** — `TuiStyle` is a plain struct; setters take and
   return a value (`s = tui_style_bold(s, 1)`) instead of mutating, giving
   value-typed composition without method chains.
-
-## Runtime
-
-The runtime can be used in two modes:
-
-**Event-loop owned** — `tui_runtime_run()` owns the event loop, raw mode, and signal handling:
-
-```c
-TuiRuntime *rt = tui_runtime_create(&my_component, NULL, NULL);
-tui_runtime_run(rt);  /* Blocks until quit */
-tui_runtime_free(rt);
-```
-
-The runtime handles SIGWINCH (resize), SIGINT, stdin polling, and external-FD
-subscriptions via `TuiRuntimeConfig` callbacks (`on_tick`, `on_resize`,
-`fill_io_sources`, `on_io_ready`, `on_stdin_processed`,
-`get_tick_timeout_ms`): declare up to `TUI_IO_SOURCE_MAX` (32) I/O
-sources per wait with per-source read/write interest, re-declared before every wait
-(Elm subscriptions in C idiom — no register/unregister lifecycle).
-
-On Windows, the event loop uses `WaitForMultipleObjects` with a `CreateEvent` wakeup
-mechanism. It auto-detects ConPTY pipe handles vs real console handles: under ConPTY
-(e.g. portty), raw bytes pass through and VT sequences work natively; on a real
-console, `SetConsoleMode` enables virtual-terminal processing.
-
-A background reader thread handles stdin. `ReadFile` on a console input handle
-blocks until key events arrive, even though `WaitForMultipleObjects` signals the
-handle for non-key events (focus changes, mode changes, resize). Blocking
-`ReadFile` in the main loop starves other wait handles — notably the socket
-event from `WSAEventSelect`, so server data goes unread until the user presses a
-key. The reader thread does the blocking `ReadFile` in a separate thread and
-signals a manual-reset event when bytes are available; the main loop waits on
-that event alongside the socket and wakeup events, so external FDs are serviced
-immediately regardless of stdin state.
-
-**Lower-level** — caller owns the event loop, drives the runtime manually:
-
-```c
-tui_runtime_start(rt);                        /* Enter raw mode */
-tui_runtime_process_input(rt, buf, len);      /* Feed raw bytes */
-tui_runtime_flush(rt);                        /* Render + write */
-tui_runtime_stop(rt);                         /* Restore terminal */
-```
-
-### Inline Rendering Mode
-
-Components can render in the primary terminal buffer instead of the alternate
-screen by setting `v.render_mode = TUI_RENDER_INLINE` on the `TuiView`. This is
-useful for REPL-style applications (like Python's pyrepl) where output should
-flow into the terminal's own scrollback.
-
-The runtime tracks how many visual lines were rendered and where the cursor was
-placed, so each frame can cursor-up to the first line and repaint in place.
-`tui_runtime_finish_inline()` moves the cursor past all rendered content and
-writes `\r\n`, letting the application print output below the input before the
-next flush renders a fresh prompt:
-
-```c
-/* Before printing eval results: */
-tui_runtime_finish_inline(rt);
-printf("result: %s\n", value);
-/* The next flush renders the new prompt below the output */
-```
-
-### Message and Command Scheduling
-
-External code (callbacks, signal handlers, other modules) can schedule work for the
-event loop to process on its next iteration, following the usual post-and-send
-pattern.
-
-**Posting messages** — goes through the full Elm Architecture cycle (`update()` → command execution):
-
-```c
-/* From a callback, signal handler, or another thread's context */
-TuiMsg msg = tui_msg_custom(MY_MSG_TYPE, my_data);
-tui_runtime_post(rt, msg);  /* Wakes up select() immediately */
-```
-
-**Scheduling commands** — executed directly, bypassing `update()`:
-
-```c
-/* e.g. push something onto the system clipboard from a worker thread */
-TuiCmd *cmd = tui_cmd_clipboard_copy(text, len);
-tui_runtime_schedule(rt, cmd);  /* Runtime takes ownership */
-```
-
-When using `tui_runtime_run()`, queued items are drained automatically each iteration.
-Use `tui_runtime_wakeup(rt)` to wake the event loop from `select()` when external state
-changes and the tick timeout needs recomputing (thread-safe, async-signal-safe).
-
-For lower-level usage where the caller owns the event loop, add the wakeup FD to your
-`select()`/`poll()` and call `tui_runtime_drain()` when it becomes readable:
-
-```c
-int wakeup_fd = tui_runtime_wakeup_fd(rt);  /* -1 if unavailable */
-
-/* In your select() loop: */
-if (wakeup_fd >= 0)
-    FD_SET(wakeup_fd, &read_fds);
-
-/* After select() returns: */
-if (wakeup_fd >= 0 && FD_ISSET(wakeup_fd, &read_fds)) {
-    tui_runtime_drain(rt);
-    tui_runtime_flush(rt);
-}
-```
-
-## Example
-
-```c
-#include <nacre/tui.h>
-
-int main(void) {
-    /* Initialize component */
-    TuiTextInput *input = tui_textinput_create(NULL);
-
-    /* Handle a key press */
-    TuiMsg msg = tui_msg_key(0, 'H', 0);
-    tui_textinput_update(input, msg);
-
-    /* Render */
-    DynamicBuffer *out = dynamic_buffer_create(256);
-    tui_textinput_view(input, out);
-    printf("%s", dynamic_buffer_data(out));
-
-    /* Cleanup */
-    tui_textinput_free(input);
-    dynamic_buffer_destroy(out);
-    return 0;
-}
-```
-
-## Component Interface
-
-The component interface follows the Elm Architecture pattern:
-
-```c
-typedef struct TuiComponent {
-  TuiInitResult (*init)(void *config);                          /* Create model + initial command */
-  TuiUpdateResult (*update)(TuiModel *model, TuiMsg msg);        /* Handle message */
-  TuiView (*view)(const TuiModel *model, DynamicBuffer *out);    /* Render content + declare modes */
-  void (*free)(TuiModel *model);                                 /* Cleanup */
-} TuiComponent;
-```
-
-`view()` writes content bytes to `out` and returns a `TuiView` describing the
-desired terminal state for the frame:
-
-```c
-typedef struct TuiView {
-  DynamicBuffer *layer;                     /* Rendered content (== out) */
-  TuiRenderMode render_mode;                /* ALT_SCREEN (default) or INLINE */
-  TuiMouseMode mouse_mode;                  /* NONE / CELL_MOTION / ALL_MOTION */
-  TuiKeyboardEnhancements kbd_enhancements; /* Kitty keyboard protocol bitmask */
-  int bracketed_paste;                      /* 1 = enable bracketed paste */
-  const char *window_title;                 /* NULL = leave alone */
-  TuiCursor cursor;                         /* visible=0 = hidden */
-} TuiView;
-```
-
-`TuiRenderMode` is an enum, and it is the one declaration that decides the
-screen buffer: `TUI_RENDER_ALT_SCREEN` (0, default — full-screen TUI; the
-runtime enters the alternate buffer when the terminal is in the primary
-one) or `TUI_RENDER_INLINE` (renders in the primary buffer with cursor-up
-repaint; the runtime exits the alternate buffer if the terminal is in
-one).
-
-`TuiKeyboardEnhancements` is a bitmask of the kitty protocol's progressive
-enhancement flags — `TUI_KBD_KITTY` (1, disambiguate escape codes: Esc,
-alt+key and ctrl+key arrive as `CSI u`), `TUI_KBD_KITTY_ALL_KEYS` (8, report
-all keys as escape codes, which is what makes Shift+Enter tellable from
-Enter) and `TUI_KBD_KITTY_TEXT` (16, report associated text, so a capital
-arrives as `A` and not as a lowercase key code plus SHIFT). The flags are
-pushed onto the terminal's own stack and popped on change and at stop; a
-terminal that does not answer `CSI ? u` ignores them and keeps sending the
-legacy encodings, which the parser still accepts in every tier. Declaring
-`probe_terminal` reports what the terminal granted
-(`TuiTerminalProfile::kbd_protocol` / `kbd_flags`).
-
-The parser decodes the associated text into `TuiKeyMsg::text` (bounded, one
-grapheme): a text key's `rune` is the first codepoint of that text, so a
-consumer that only reads `rune` gets the common single-codepoint case right,
-and the textinput inserts `text` when it is there. A terminal that reports
-keys without their text still types: a shifted ASCII letter with no reported
-text is recovered as its capital, and a shifted digit or punctuation key is
-left to a terminal that reports what it produced.
-
-The runtime diffs each frame's `TuiView` against the terminal state it tracks
-and emits only the bytes needed to reach the requested state — no imperative
-"enter alt screen" / "show cursor" commands. Use `tui_view_default(out)` to
-start with everything off, set the fields you care about, and return the
-struct. Set `cursor.visible = 0` (or use `tui_cursor_hidden()`) to keep the
-cursor hidden for that frame.
-
-### Init returns (Model, Cmd)
-
-Following Elm's `init : () -> (Model, Cmd Msg)`, the init function returns both
-a model and an optional initial command:
-
-```c
-typedef struct {
-  TuiModel *model;  /* Initialized model */
-  TuiCmd *cmd;      /* Initial command (NULL for none) */
-} TuiInitResult;
-```
-
-This allows components to trigger effects at startup (e.g., start a timer,
-fetch initial data).
-
-## Messages and Commands
-
-### Message Types
-
-Messages represent events flowing into the update function:
-
-| Type                                                          | Description                                            |
-| ------------------------------------------------------------- | ------------------------------------------------------ |
-| `TUI_MSG_KEY_PRESS`                                           | Key press with modifiers (Ctrl, Alt, Shift, Meta)      |
-| `TUI_MSG_MOUSE`                                               | Mouse button/wheel/motion with SGR coordinates         |
-| `TUI_MSG_WINDOW_SIZE`                                         | Terminal resized                                       |
-| `TUI_MSG_FOCUS` / `TUI_MSG_BLUR`                              | Focus state — dispatched by parents to children        |
-| `TUI_MSG_PASTE_START` / `TUI_MSG_PASTE` / `TUI_MSG_PASTE_END` | Bracketed paste (opt in via `TuiView.bracketed_paste`) |
-| `TUI_MSG_LINE_SUBMIT`                                         | Line submitted from text input                         |
-| `TUI_MSG_EOF`                                                 | End of input (Ctrl+D)                                  |
-| `TUI_MSG_INTERRUPT`                                           | Interrupt (Ctrl+C)                                     |
-| `TUI_MSG_CUSTOM_BASE`                                         | Base value for application-defined messages            |
-
-### Command Types
-
-Commands represent effects returned from the update function:
-
-| Type                     | Description                                     |
-| ------------------------ | ----------------------------------------------- |
-| `TUI_CMD_NONE`           | No-op (returned by helpers when no work needed) |
-| `TUI_CMD_QUIT`           | Exit the application                            |
-| `TUI_CMD_BATCH`          | Run multiple commands                           |
-| `TUI_CMD_LINE_SUBMIT`    | Line submitted (contains text)                  |
-| `TUI_CMD_TAB_COMPLETE`   | Tab completion request (prefix + word position) |
-| `TUI_CMD_CLIPBOARD_COPY` | Copy text to system clipboard (OSC 52)          |
-| `TUI_CMD_CUSTOM_BASE`    | Base value for application-defined commands     |
-
-Terminal-mode toggles (alt screen, mouse, keyboard enhancements, cursor
-visibility, focus reporting, bracketed paste, window title) are no longer
-commands — declare them on the `TuiView` returned from `view()` and the
-runtime reconciles each frame.
 
 ## Components
 
@@ -695,129 +485,7 @@ if (msg.type == TUI_MSG_KEY_PRESS && msg.data.key.key == TUI_KEY_TAB) {
 
 The parser produces Shift+Tab as `{TUI_KEY_TAB, mods: TUI_MOD_SHIFT}` (xterm `CSI Z` and the kitty keyboard protocol), and Ctrl+Space as `{rune: ' ', mods: TUI_MOD_CTRL}`.
 
-## How nacre Adapts the Elm Architecture
-
-### Software Scrolling
-
-Terminals offer ANSI scroll regions (DECSTBM) for hardware-assisted scrolling, but
-nacre's viewport redraws content with absolute cursor positioning instead. ANSI
-scroll regions behave inconsistently across
-terminal emulators — cursor positioning at region boundaries causes visual glitches,
-and the host terminal controls what happens in the scrollback buffer. Software
-scrolling avoids all of this: the viewport owns every pixel it draws, wrapping,
-clipping, and scroll position are just arithmetic on an in-memory line buffer.
-
-### Commands and TuiView
-
-In Elm, commands are opaque values the runtime interprets. nacre splits
-"things that happen" into two channels: discrete one-shot effects flow as
-`TuiCmd` values returned from `update()` (`TUI_CMD_QUIT`, `TUI_CMD_LINE_SUBMIT`,
-`TUI_CMD_CLIPBOARD_COPY`, etc.) and the runtime switches over the tag, while
-ongoing terminal state (alt screen, mouse, keyboard enhancements, cursor,
-focus reporting, bracketed paste, window title) is declared per frame on the
-`TuiView` returned from `view()`. The runtime tracks current terminal state
-and emits only the bytes needed to reach the requested state, reconciling the
-declared view against what the terminal already shows. Application-defined custom commands add a
-callback, because that is the simplest way for application code to define
-arbitrary effects without the runtime needing to know about them in advance.
-
-### Subscriptions
-
-Elm's `subscriptions : Model -> Sub Msg` lets a program declaratively describe
-ongoing event sources that change based on model state — subscribe to a WebSocket
-only when connected, start a timer only in a certain mode. nacre covers the
-same use cases through runtime config callbacks:
-
-| Elm subscription               | nacre equivalent                                                 |
-| ------------------------------ | ---------------------------------------------------------------- |
-| `Time.every 1000 Tick`         | `on_tick` + `get_tick_timeout_ms`                                |
-| Window resize                  | Automatic `TUI_MSG_WINDOW_SIZE` + `on_resize`                    |
-| Ports / external event sources | `fill_io_sources` + `on_io_ready`                                |
-| Post-input hooks               | `on_stdin_processed`                                             |
-| Any external source            | `tui_runtime_post()` from callbacks, threads, or signal handlers |
-
-I/O sources follow the Elm subscriptions model directly — the fill callback is
-the subscriptions function in C idiom:
-
-- **A function of app state, evaluated before every wait.** Like Elm's
-  `subscriptions : Model -> Sub Msg` called after every update,
-  `fill_io_sources(out, cap, data)` is a callback the app defines once at
-  startup; the runtime invokes it before every wait and it returns what the
-  app currently wants: an array of
-  `{handle, flags, kind}` entries — `kind` saying what `handle` names
-  (`TUI_SRC_FD` on POSIX; `TUI_SRC_SOCKET` or `TUI_SRC_HANDLE` on Windows)
-  and `flags` the interest (`TUI_IO_READ` / `TUI_IO_WRITE`) — up to
-  `TUI_IO_SOURCE_MAX` = 32. It is the _runtime_ that re-evaluates it each
-  cycle — the app isn't asked to do anything per loop. Interest or connection
-  changes need no subscribe/unsubscribe call — just return a different set
-  next time; the runtime reconciles the diff between waits (Unix: poll(2),
-  POLLOUT first-class, every source a descriptor; Windows: a per-slot
-  WSAEVENT pool + rebind diff for sockets, a direct
-  `WaitForMultipleObjects` slot for `TUI_SRC_HANDLE` sources).
-
-- **One dispatch per source with activity.** `on_io_ready(handle, ready, data)`
-  fires once per source with everything that fired, `ready` masked to the bits
-  the app declared (a failed connect arrives as `READ|WRITE`). Spurious
-  wakeups are allowed — re-check state (`getsockopt(SO_ERROR)` after connect
-  completes, EAGAIN-safe reads/writes). Clear `TUI_IO_WRITE` when drained; a
-  perpetually-writable idle source with WRITE declared busy-loops the runtime.
-  A `TUI_SRC_HANDLE` source must be an auto-reset event (or one the app resets
-  itself) — a manual-reset event left signaled spins the loop.
-
-- **C already has event loop primitives.** Callbacks compose directly with
-  `poll()`, signal handlers, and threads. Keep the distinction clear: the
-  _wait_ is event-driven — a blocking `poll(2)` with no busy-looping (or a
-  blocking `WaitForMultipleObjects` on Windows) sits at the heart of the loop.
-  Only the _subscriptions_ are pull-based: `fill_io_sources` re-declares
-  the wanted set each cycle rather than mutating a registered pool, so state
-  changes flow through the returned array with no subscribe/unsubscribe
-  lifecycle. A declarative `Sub` value layer would need value
-  semantics/ownership for composed subscriptions in C — indirection without
-  expressiveness. The pull-per-wait fill callback IS the subscriptions
-  function, spelled idiomatically.
-
-A minimal example — wait on a socket and a timer, state-driven:
-
-```c
-/* App-defined event data (value is app-owned; free it in update()) */
-typedef struct { int fd; unsigned bits; } FdReady;
-
-/* Model-derived interest: what do we want to wait on? */
-static size_t
-fill_io_sources(TuiIoSource *out, size_t cap, void *user_data)
-{
-    App *app = user_data;
-    size_t n = 0;
-    if (app->sock >= 0)     /* only when connected; TUI_SRC_FD on POSIX */
-        out[n++] = (TuiIoSource){ app->sock, TUI_IO_READ, TUI_SRC_FD };
-    if (app->want_write)    /* drop WRITE once drained */
-        out[n++] = (TuiIoSource){ app->sock, TUI_IO_WRITE, TUI_SRC_FD };
-    return n;
-}
-
-/* Per-fd dispatch; forward into the model as a custom message */
-static void
-on_io_ready(intptr_t handle, unsigned ready, void *user_data)
-{
-    App *app = user_data;
-    FdReady *ev = malloc(sizeof *ev);
-    ev->fd = (int)handle;
-    ev->bits = ready & (TUI_IO_READ | TUI_IO_WRITE);
-    tui_runtime_post(app->rt, tui_msg_custom(TUI_MSG_CUSTOM_BASE, ev));
-}
-
-/* Wire up once at startup */
-cfg.fill_io_sources     = fill_io_sources;
-cfg.on_io_ready         = on_io_ready;
-cfg.get_tick_timeout_ms = get_tick_timeout_ms;   /* e.g. 500ms */
-```
-
-The app writes the callbacks once; `tui_runtime_run()` re-invokes
-`fill_io_sources` before every wait, dispatching `on_io_ready` per source
-that fires. The returned `TuiIoSource` array is filled in place by the
-callback and consumed by the runtime; nothing is registered or unregistered.
-
-### Input Parsing
+## Input Parsing
 
 The input parser (`TuiInputParser`) converts raw terminal bytes into typed messages:
 
@@ -832,111 +500,30 @@ The input parser (`TuiInputParser`) converts raw terminal bytes into typed messa
 
 ## Building
 
-### Dependencies
+Pure GNU Autotools, no wrapper script:
 
-Required:
-
-- `gcc` — C compiler
-- `autoconf` — Generate configure scripts
-- `automake` — Generate Makefile.in files
-- `make` — Build system
-
-Optional (for development):
-
-- `bear` — Generate `compile_commands.json` for clang tooling
-- `clang-tools-extra` — Provides `clang-format` for code formatting
-- `shfmt` — Shell script formatting
-- `dprint` — Markdown formatting
-
-On Fedora 41+:
-
-```bash
-sudo dnf install gcc autoconf automake make
-sudo dnf install bear clang-tools-extra shfmt   # optional
-```
-
-### Build Commands
-
-Pure GNU Autotools — no wrapper script. From a clean checkout:
-
-```bash
+```sh
 ./autogen.sh
-mkdir build && cd build
-../configure --prefix=$HOME/.local
-make -j$(nproc)
-make check          # run the test suite
-make install        # install library + headers + pkg-config file
+./configure --prefix=$HOME/.local
+make -j"$(nproc)"
+make check          # unit tests + tmux end-to-end tests
+make install
 ```
 
-Useful targets, all run from `build/`:
-
-- `make` — build `libnacre.a`
-- `make check` — run the test suite (folds in tmux end-to-end tests when tmux is detected)
-- `make install` — install to `--prefix`
-- `make format` — clang-format on C sources, shfmt on shell, dprint on Markdown
-- `make bear` — produce `compile_commands.json` for clangd
-
-Release build: omit `--enable-debug` and pass `CFLAGS="-O2 -DNDEBUG"` to `configure`.
-
-Output: `build/src/libnacre.a` (static library). After `make install`, use
-pkg-config to get the correct flags:
-
-```bash
-gcc -o myapp myapp.c $(pkg-config --cflags --libs nacre)
-```
+The default configuration builds with ASan and UBSan on Unix; use
+`./configure --enable-release` for a production build, and `make format` to
+run clang-format, shfmt and dprint. Configure flags, the Windows/MSYS2 build
+and linking against the installed library are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Testing
 
-`make check` runs both suites in one go:
-
-```bash
-cd build && make check
-```
-
-### Unit tests
-
-Fast, hermetic state-based tests under `tests/`. Each test binary links `libnacre.a`, constructs a component directly, drives it with messages, and asserts on internal state.
-
-### Terminal end-to-end tests
-
-Purpose-built mini-apps that run inside a real `tmux` session. A bash driver sends keystrokes with `tmux send-keys`, captures the visible grid via `tmux capture-pane -p`, and inspects the cursor with `tmux display-message -p '#{cursor_x}'`. This catches rendering regressions that unit tests miss — e.g., a malformed CSI sequence, off-by-one cursor positioning, or content overflowing the visible area.
-
-These tests are folded into `make check` automatically when `tmux` is on `PATH` at configure time. If `tmux` is absent, the unit-test suite still runs and the tmux scripts are simply not registered with automake.
-
-#### Layout
-
-```
-tests/
-├── apps/                       # mini-apps (one per scenario)
-│   ├── tmux_textinput_multi.c
-│   └── tmux_focus_swap.c
-└── tmux/
-    ├── lib.sh                  # bash helpers
-    ├── scroll_multiline.sh
-    └── focus_shift_tab.sh
-```
-
-A mini-app is a few dozen lines of C that wraps a component, forwards `TUI_MSG_WINDOW_SIZE` to it (or resizes it), and calls `tui_runtime_run()`. No quit key is needed — the driver tears down with `tmux kill-session`.
-
-`lib.sh` exposes `tmux_start`, `tmux_send`, `tmux_capture`, `tmux_cursor`, `tmux_kill`, `tmux_wait_for`, `tmux_wait_row_count`, `dump_pane`, `assert_pane_contains`, `assert_pane_lacks`, and `assert_cursor_x_lt`.
-
-#### Adding a new tmux test
-
-1. Write `tests/apps/foo.c`.
-2. Register the binary under `if HAVE_TMUX` in `tests/Makefile.am`:
-
-   ```makefile
-   check_PROGRAMS += apps/foo
-   apps_foo_SOURCES = apps/foo.c
-   ```
-
-3. Write `tests/tmux/foo.sh`. Source `lib.sh`, launch the mini-app with `tmux_start`, drive it, assert.
-4. Append the script to `TMUX_TESTS` in `tests/Makefile.am`.
-
-Two patterns worth reusing from `scroll_multiline.sh`:
-
-- **Sentinel sync**: append a unique character to a `send-keys` batch, then `tmux_wait_for` it. Confirms every keystroke was processed before assertions run.
-- **Cleanup trap**: `trap 'tmux_kill "$SESSION"' EXIT` always fires, even on assertion failure. `tmux_start` enables `remain-on-exit` so a crashed mini-app leaves a debuggable pane — pair with `dump_pane` in failure paths.
+`make check` runs both suites: hermetic unit tests under `tests/`, and
+terminal end-to-end tests that drive a mini-app inside a real `tmux` session
+(send keys, capture the pane, assert on the grid). The tmux scripts register
+themselves only when `tmux` is found at configure time. Adding one, and the
+layout of `tests/apps` and `tests/tmux`, is documented in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 
