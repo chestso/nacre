@@ -617,28 +617,6 @@ static void test_queue_initialized(void)
     tui_runtime_free(rt);
 }
 
-/* Test that wakeup pipe is created */
-static void test_wakeup_pipe_created(void)
-{
-    TuiRuntimeConfig cfg = { .output = stdout };
-    TuiRuntime *rt = tui_runtime_create(&noop_component, NULL, &cfg);
-    assert(rt != NULL);
-
-#ifndef _WIN32
-    assert(rt->wakeup_pipe[0] >= 0);
-    assert(rt->wakeup_pipe[1] >= 0);
-    assert(tui_runtime_wakeup_fd(rt) == rt->wakeup_pipe[0]);
-#endif
-
-    tui_runtime_free(rt);
-}
-
-/* Test wakeup_fd with NULL runtime */
-static void test_wakeup_fd_null(void)
-{
-    assert(tui_runtime_wakeup_fd(NULL) == -1);
-}
-
 /* Test post + drain delivers message through update */
 static void test_post_and_drain(void)
 {
@@ -938,8 +916,8 @@ static void test_double_drain(void)
 }
 
 #ifndef _WIN32
-/* Test that post wakes up the event loop via the wakeup pipe.
- * Uses a component that quits when it receives the custom message. */
+/* Loop-integration helpers: a component that quits when it receives
+ * the custom message. */
 
 #define WAKEUP_MSG_TYPE (TUI_MSG_CUSTOM_BASE + 200)
 
@@ -1351,34 +1329,24 @@ static void test_fill_overflow_clamps(void)
 }
 
 /* The tick fires at the app's named deadline, not on every iteration.
- * A tick callback that wakes the loop (nevermore's spinner does exactly
- * this: advance frame → tui_runtime_wakeup) must not spin: the wakeup
- * re-arms the wait, the wait times out, and a naive "fire on every
- * iteration" tick would re-wake forever at CPU speed. Regression for
- * the nevermore 2026-09-15 repaint storm (341k fps, giant PTY captures,
- * duplicated transcript rows).
- *
- * The counter callback wakes every time it runs and gives up after a
- * bounded number of dispatches; with a flat 100 ms ETA the dispatches
- * must be ~100 ms apart, far below the iteration count that a 200ms
- * wall-clock run with an always-armed wakeup pipe would produce if the
- * tick fired per loop. */
+ * History: nevermore's spinner once woke the loop after every frame
+ * (advance frame → tui_runtime_wakeup), re-arming the wait at CPU
+ * speed — the 2026-09-15 repaint storm (341k fps, giant PTY captures,
+ * duplicated transcript rows). The self-wake it abused is now deleted
+ * from the runtime entirely, so the storm's mechanism cannot recur;
+ * this remains the cadence pin: a tick callback that posts (the quit
+ * below) still gets ~one dispatch per named deadline, never per
+ * iteration. */
 #ifndef _WIN32
 
 static TuiRuntime *s_tick_count_rt = NULL;
 static int s_tick_count = 0;
-static int s_tick_wake_again = 1;
 
 static void tick_count_callback(void *data)
 {
     (void)data;
     s_tick_count++;
-    if (!s_tick_wake_again)
-        return;
-    /* Self-wake: exactly nevermore's spinner pattern. */
-    tui_runtime_wakeup(s_tick_count_rt);
     if (s_tick_count >= 6) {
-        s_tick_wake_again = 0;
         TuiMsg msg = tui_msg_custom(WAKEUP_MSG_TYPE, NULL);
         tui_runtime_post(s_tick_count_rt, msg); /* quit via update */
     }
@@ -1401,7 +1369,6 @@ static void test_tick_follows_the_configured_interval(void)
     dup2(stdin_pipe[0], STDIN_FILENO);
 
     s_tick_count = 0;
-    s_tick_wake_again = 1;
 
     TuiRuntimeConfig cfg = {
         .raw_mode = 0,
@@ -4769,8 +4736,6 @@ int main(void)
 
     /* Scheduling API tests */
     RUN_TEST(test_queue_initialized);
-    RUN_TEST(test_wakeup_pipe_created);
-    RUN_TEST(test_wakeup_fd_null);
     RUN_TEST(test_post_and_drain);
     RUN_TEST(test_schedule_and_drain);
     RUN_TEST(test_drain_empty);

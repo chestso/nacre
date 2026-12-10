@@ -234,12 +234,6 @@ static void runtime_update_size_win(TuiRuntime *rt)
             rt->term_height = 24;
     }
 }
-
-static void runtime_wakeup_win(TuiRuntime *rt)
-{
-    if (rt->wakeup_event)
-        SetEvent(rt->wakeup_event);
-}
 #endif
 
 /* Forward declaration */
@@ -648,11 +642,6 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
 
     memset(runtime, 0, sizeof(TuiRuntime));
 
-    /* Zero is a valid fd, not "unset": initialize the self-pipe here so
-     * an early create failure can go through tui_runtime_free(). */
-    runtime->wakeup_pipe[0] = -1;
-    runtime->wakeup_pipe[1] = -1;
-
     /* Store component interface */
     runtime->component = component;
 
@@ -740,16 +729,6 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
     runtime->cmd_queue_count = 0;
     runtime->cmd_queue_cap = runtime->cmd_queue ? QUEUE_INITIAL_CAP : 0;
 
-    /* Create self-pipe for waking select() */
-    runtime->wakeup_pipe[0] = -1;
-    runtime->wakeup_pipe[1] = -1;
-#ifndef _WIN32
-    if (pipe(runtime->wakeup_pipe) == 0) {
-        fcntl(runtime->wakeup_pipe[0], F_SETFL, O_NONBLOCK);
-        fcntl(runtime->wakeup_pipe[1], F_SETFL, O_NONBLOCK);
-    }
-#endif
-
     /* Execute initial command if provided (Elm Architecture) */
     if (init_result.cmd) {
         execute_cmd(runtime, init_result.cmd);
@@ -786,14 +765,6 @@ void tui_runtime_free(TuiRuntime *runtime)
 
     /* Free message queue */
     free(runtime->msg_queue);
-
-    /* Close wakeup pipe */
-#ifndef _WIN32
-    if (runtime->wakeup_pipe[0] >= 0)
-        close(runtime->wakeup_pipe[0]);
-    if (runtime->wakeup_pipe[1] >= 0)
-        close(runtime->wakeup_pipe[1]);
-#endif
 
     /* Release the width-model pin and restore whatever was in force
      * before this runtime was created. */
@@ -1600,34 +1571,6 @@ void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd)
     execute_cmd(runtime, cmd);
 }
 
-/* --- Self-pipe helpers --- */
-
-static void runtime_wakeup(TuiRuntime *rt)
-{
-#ifndef _WIN32
-    if (rt->wakeup_pipe[1] >= 0) {
-        char c = 'W';
-        while (write(rt->wakeup_pipe[1], &c, 1) < 0 && errno == EINTR)
-            ;
-        /* EAGAIN is fine — pipe already has data, select will fire */
-    }
-#else
-    if (rt->wakeup_event)
-        SetEvent(rt->wakeup_event);
-#endif
-}
-
-static void runtime_drain_wakeup(TuiRuntime *rt)
-{
-#ifndef _WIN32
-    if (rt->wakeup_pipe[0] >= 0) {
-        char buf[64];
-        while (read(rt->wakeup_pipe[0], buf, sizeof(buf)) > 0)
-            ;
-    }
-#endif
-}
-
 /* --- Message/Command scheduling API --- */
 
 /* Drain the queues when anything is pending. A batch's dispatches may
@@ -1696,13 +1639,14 @@ void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd)
     runtime->cmd_queue[runtime->cmd_queue_count++] = cmd;
 }
 
-/* Process all pending queued commands and messages (swap-and-drain) */
+/* Process all pending queued commands and messages (swap-and-drain).
+ * The loop calls this at every batch (runtime_drain_posted); an
+ * embedding consumer calls it from its own event loop, where IT is
+ * the loop. */
 void tui_runtime_drain(TuiRuntime *runtime)
 {
     if (!runtime)
         return;
-
-    runtime_drain_wakeup(runtime);
 
     for (;;) {
         /* Snapshot and swap command queue */
@@ -1758,21 +1702,6 @@ void tui_runtime_drain(TuiRuntime *runtime)
 
         /* Loop again if processing enqueued more items */
     }
-}
-
-/* Get the wakeup FD for use with select()/poll() */
-int tui_runtime_wakeup_fd(TuiRuntime *runtime)
-{
-    if (!runtime)
-        return -1;
-    return runtime->wakeup_pipe[0];
-}
-
-/* Wake the event loop from select() */
-void tui_runtime_wakeup(TuiRuntime *runtime)
-{
-    if (runtime)
-        runtime_wakeup(runtime);
 }
 
 /* Run the full event loop (blocking). Owns raw mode, signals, select().
@@ -1928,14 +1857,14 @@ int tui_runtime_run(TuiRuntime *runtime)
             wait_ms = probe_ms;
 
         /* The post-wait batch: everything dispatched after the wait —
-         * stdin bytes, external fds, the wakeup drain, the ESC expiry,
-         * the tick, the probe verdict — is painted by ONE flush at the
-         * bottom of this iteration. No dispatched event may cross the
-         * next wait unpainted; per-dispatch flushes would instead
-         * publish, under ConPTY, intermediate frames this same
-         * iteration overwrites (each delivery is a presented frame).
-         * `dispatched` is the batch's dirty flag: an iteration that
-         * dispatched nothing delivers nothing. */
+         * stdin bytes, external fds, the ESC expiry, the tick, the
+         * probe verdict, the posted-message drain — is painted by ONE
+         * flush at the bottom of this iteration. No dispatched event
+         * may cross the next wait unpainted; per-dispatch flushes
+         * would instead publish, under ConPTY, intermediate frames
+         * this same iteration overwrites (each delivery is a presented
+         * frame). `dispatched` is the batch's dirty flag: an iteration
+         * that dispatched nothing delivers nothing. */
         int dispatched = 0;
 
         int ready = poll(fds, n_fds, wait_ms);
@@ -2057,7 +1986,7 @@ int tui_runtime_run(TuiRuntime *runtime)
      * so server data goes unread until the user presses a key. The
      * reader thread does the blocking read and signals a manual-reset
      * event when bytes are available; the main loop waits on that
-     * event alongside the socket and wakeup events. */
+     * event alongside the I/O-source events. */
     runtime_update_size_win(runtime);
     TuiMsg size_msg = { .type = TUI_MSG_WINDOW_SIZE,
                         .data.size = { .width = runtime->term_width,
@@ -2073,7 +2002,6 @@ int tui_runtime_run(TuiRuntime *runtime)
         runtime_enable_raw_mode_win(runtime);
 
     /* Create events */
-    runtime->wakeup_event = CreateEvent(NULL, TRUE, FALSE, NULL);
     runtime->stdin_event = CreateEvent(NULL, TRUE, FALSE, NULL);
     runtime->stdin_consumed = CreateEvent(NULL, FALSE, FALSE, NULL);
     runtime->stdin_done = CreateEvent(NULL, TRUE, FALSE, NULL);
@@ -2397,11 +2325,6 @@ int tui_runtime_run(TuiRuntime *runtime)
 
     tui_runtime_stop(runtime);
     runtime_disable_raw_mode_win(runtime);
-
-    if (runtime->wakeup_event) {
-        CloseHandle(runtime->wakeup_event);
-        runtime->wakeup_event = NULL;
-    }
 
     for (int i = 0; i < TUI_IO_SOURCE_MAX; i++) {
         if (runtime->io_events[i]) {

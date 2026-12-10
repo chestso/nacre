@@ -295,7 +295,6 @@ struct TuiRuntime
     DWORD orig_output_mode; /* Saved console output mode */
     int is_pty;             /* 1 = ConPTY/pipe, 0 = real console */
     int raw_mode_active;    /* Console modes currently set by us */
-    HANDLE wakeup_event;    /* Event object for waking WaitForMultipleObjects */
     /* I/O-source subscription pool: one WSAEVENT per socket slot,
      * reused across waits. Each cycle the fill callback declares up to
      * TUI_IO_SOURCE_MAX sources; the runtime waits on a socket slot's
@@ -373,9 +372,6 @@ struct TuiRuntime
     TuiCmd **cmd_queue;
     int cmd_queue_count;
     int cmd_queue_cap;
-
-    /* Self-pipe for waking select() */
-    int wakeup_pipe[2]; /* [0]=read, [1]=write; -1 if unavailable */
 };
 
 /* Create runtime with component
@@ -524,9 +520,10 @@ void tui_runtime_set_transcript(TuiRuntime *runtime, TuiTranscript *transcript);
 
 /* Resolve the outstanding capability probe now, conservatively, and
  * fire on_term_reply if it has not fired yet. Called by the runtime
- * itself on timeout and on teardown; exposed because embedding
- * consumers that drive their own event loop must call it from their
- * timer, exactly as they call tui_runtime_drain() on the wakeup fd. */
+ * itself when the probe's deadline caps the wait and on teardown;
+ * exposed because embedding consumers that drive their own event loop
+ * must call it from their own timer, exactly as they call
+ * tui_runtime_drain() themselves. */
 void tui_runtime_probe_check(TuiRuntime *runtime);
 
 /* Guarantee a profile verdict right now (conservative resolution if no
@@ -593,43 +590,42 @@ void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd);
  *
  * The loop paints what it dispatched: no dispatched event crosses the
  * wait unpainted. Everything dispatched after a wait — stdin bytes,
- * external fds, the wakeup drain, a lone ESC's expiry, the tick, a
- * capability verdict — is painted by ONE flush at the bottom of that
- * iteration, and an iteration that dispatched nothing delivers
+ * external fds, a lone ESC's expiry, the tick, a capability verdict,
+ * the posted-message drain — is painted by ONE flush at the bottom of
+ * that iteration, and an iteration that dispatched nothing delivers
  * nothing. A callback that posts or mutates the model from an fd or
- * a timer therefore needs no tui_runtime_wakeup of its own to become
- * visible. A bare wake still repaints: it is the app's "state
- * changed outside the event system" signal. The lower-level
- * embedding mode is different — there the app is the loop and keeps
- * its own drain/flush/probe_check duties. */
+ * a timer therefore becomes visible with no help of its own.
+ *
+ * There is no wake machinery: a post from a loop callback is drained
+ * and painted in the same iteration. A thread OUTSIDE the loop gets
+ * no such service — it declares its own wake source (an eventfd, a
+ * pipe, an auto-reset event) in fill_io_sources, the subscription
+ * idiom, and posts from on_io_ready, on the loop thread. The
+ * lower-level embedding mode is different — there the app is the
+ * loop and keeps its own drain/flush/probe_check duties. */
 int tui_runtime_run(TuiRuntime *runtime);
 
 /* Get current terminal dimensions */
 int tui_runtime_get_width(TuiRuntime *runtime);
 int tui_runtime_get_height(TuiRuntime *runtime);
 
-/* Post a message to be processed on the next event loop iteration.
- * Goes through update() → cmd execution (full Elm Architecture cycle).
- * Wakes up the event loop if blocked in select(). */
+/* Post a message to be processed through update() → cmd execution
+ * (the full Elm Architecture cycle). The loop drains its queues at
+ * every batch, so a post made from a loop callback (on_tick,
+ * on_io_ready, on_resize) is dispatched and painted in the SAME
+ * iteration. A thread outside the loop must pair its post with a
+ * declared wake source (fill_io_sources) — posting alone does not
+ * wake the loop. */
 void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg);
 
-/* Schedule a command to be executed on the next event loop iteration.
- * Defers the command for asynchronous execution; any resulting message
- * flows back through update(). Runtime takes ownership of the command. */
+/* Schedule a command to be executed by the batch drain, like post().
+ * Any resulting message flows back through update(). Runtime takes
+ * ownership of the command. */
 void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd);
 
 /* Process all pending queued commands and messages.
  * Called automatically by tui_runtime_run().
  * Lower-level API users should call this in their own event loop. */
 void tui_runtime_drain(TuiRuntime *runtime);
-
-/* Get the wakeup FD for use with select()/poll().
- * Returns -1 if unavailable. When readable, call tui_runtime_drain(). */
-int tui_runtime_wakeup_fd(TuiRuntime *runtime);
-
-/* Wake the event loop from select(). Thread-safe.
- * Use when external state (e.g. timers) changes and select() should
- * recompute its timeout. */
-void tui_runtime_wakeup(TuiRuntime *runtime);
 
 #endif /* NACRE_RUNTIME_H */

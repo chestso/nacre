@@ -127,14 +127,13 @@ implemented in the parent's `update()`.
 - **High-level**: `tui_runtime_run()` — owns the event loop, raw mode, signals.
   The loop paints what it dispatched: **no dispatched event crosses the wait
   unpainted**. Everything dispatched after a wait (stdin bytes, external fds,
-  the wakeup drain, a lone ESC's expiry, the tick, a capability verdict) is
-  painted by ONE gated flush at the bottom of that iteration — an iteration
-  that dispatched nothing delivers nothing. Dispatches before the wait (the
-  resize reconcile; on Windows, the rebind drain) flush before it, since the
-  wait may block indefinitely. A callback that posts or mutates the model from
-  an fd or a timer therefore needs no hand-rolled `tui_runtime_wakeup` to
-  become visible; a bare wake still repaints — it is the app's "state changed
-  outside the event system" signal.
+  a lone ESC's expiry, the tick, a capability verdict, the posted-message
+  drain) is painted by ONE gated flush at the bottom of that iteration — an
+  iteration that dispatched nothing delivers nothing. Dispatches before the
+  wait (the resize reconcile; on Windows, the rebind drain) flush before it,
+  since the wait may block indefinitely. A callback that posts or mutates the
+  model from an fd or a timer therefore becomes visible with no help of its
+  own — the loop drains its queues at every batch.
 - **Lower-level**: caller drives `tui_runtime_start()` /
   `tui_runtime_process_input()` / `tui_runtime_flush()` / `tui_runtime_stop()`.
   There the app is the loop: the cadence above is `tui_runtime_run()`'s, and
@@ -142,13 +141,13 @@ implemented in the parent's `update()`.
 - **Inline rendering**: `TUI_RENDER_INLINE` renders in the primary buffer (no
   alt screen) for REPL-style apps. Use `tui_runtime_finish_inline()` before
   printing app output below the rendered content.
-- **Message/command scheduling**: `tui_runtime_post()` queues a message through
-  the full update cycle; `tui_runtime_schedule()` queues a command for direct
-  execution. Both wake the event loop via a self-pipe.
-  `tui_runtime_wakeup()` wakes `select()` without queuing (thread-safe,
-  async-signal-safe). For lower-level event loops, add
-  `tui_runtime_wakeup_fd()` to your `select()`/`poll()` set and call
-  `tui_runtime_drain()` when readable.
+- **Message/command scheduling**: `tui_runtime_post()` queues a message
+  through the full update cycle; `tui_runtime_schedule()` queues a command
+  for direct execution. The loop drains both at every batch — a post from a
+  loop callback is dispatched and painted in the same iteration. There is no
+  wake machinery: a thread outside the loop declares its own wake source (an
+  eventfd, a pipe, an auto-reset event) in `fill_io_sources` — the
+  subscription idiom — and posts from `on_io_ready`, on the loop thread.
 
 ## The frame: reconcile → plan → execute
 
