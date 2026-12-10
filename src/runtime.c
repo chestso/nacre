@@ -1823,7 +1823,7 @@ int tui_runtime_run(TuiRuntime *runtime)
          * (-1: nothing armed, block without a tick). With no
          * get_tick_timeout_ms there is no deadline at all — the loop
          * owns no cadence of its own, so it blocks until a key, an
-         * fd or a signal. */
+         * fd, the mailbox's ready bit or a signal. */
         int timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             timeout_ms = runtime->config.get_tick_timeout_ms(
@@ -2152,20 +2152,16 @@ int tui_runtime_run(TuiRuntime *runtime)
          * connect and the first binding was dispatched above, and no
          * dispatched event may cross the wait unpainted — the wait may
          * block indefinitely. Previously this dispatch was invisible
-         * until the next keystroke. A post it made is the mailbox's:
-         * delivered by the next round's wait-0 (the Unix branch's
-         * shape — this branch adopts it next). */
-        if (runtime_mailbox_pending(runtime)) {
-            tui_runtime_drain(runtime);
-            prewait = 1;
-        }
+         * until the next keystroke. The batch does not drain: a post
+         * it made is the mailbox's, delivered by this iteration's
+         * round below (the ready bit caps the wait to 0). */
         if (prewait)
             tui_runtime_flush(runtime);
 
         /* The tick's deadline (see the Unix branch). With no
          * get_tick_timeout_ms there is no deadline at all — the loop
          * owns no cadence of its own, so it waits until stdin, an
-         * I/O slot or the probe's cap. */
+         * I/O slot, the mailbox's ready bit or the probe's cap. */
         DWORD timeout_ms;
         if (runtime->config.get_tick_timeout_ms) {
             int ms = runtime->config.get_tick_timeout_ms(
@@ -2196,14 +2192,30 @@ int tui_runtime_run(TuiRuntime *runtime)
             (wait_ms == INFINITE || (DWORD)probe_ms < wait_ms))
             wait_ms = (DWORD)probe_ms;
 
-        /* The post-wait batch (see the Unix branch): everything
-         * dispatched after the wait is painted by ONE flush at the
-         * bottom of this iteration, gated on whether anything
-         * dispatched — an idle iteration delivers nothing. */
+        /* The mailbox's ready bit caps the wait to 0 (see the Unix
+         * branch): a queued post is a dispatch source of its own, and
+         * delivery is the next turn's round. */
+        int mailbox = runtime_mailbox_pending(runtime);
+        if (mailbox)
+            wait_ms = 0;
+
+        /* The post-wait batch (see the Unix branch): the mailbox round
+         * first, then everything the wait brought — painted by ONE
+         * flush at the bottom of this iteration, gated on whether
+         * anything dispatched. An idle iteration delivers nothing. */
         int dispatched = 0;
 
         DWORD wait = WaitForMultipleObjects(n_handles, handles, FALSE,
                                             wait_ms);
+
+        /* The mailbox round — the FIRST post-wait dispatch, whichever
+         * way the wait returned (a simultaneously-signaled stdin does
+         * not outrank the older delivery; WaitForMultipleObjects
+         * reports the handle, the round runs regardless). */
+        if (mailbox) {
+            tui_runtime_drain(runtime);
+            dispatched = 1;
+        }
 
         if (wait == WAIT_OBJECT_0 + idx_stdin) {
             /* Stdin data available from reader thread */
@@ -2284,17 +2296,11 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (probe_before == 2 && runtime->probe_state == 3)
             dispatched = 1;
 
-        /* The batch's posted messages (see the Unix branch): drained
-         * at the batch's end until this branch adopts the mailbox
-         * round as the first post-wait dispatch. */
-        if (runtime_mailbox_pending(runtime)) {
-            tui_runtime_drain(runtime);
-            dispatched = 1;
-        }
-
         /* The batch's one paint (see the Unix branch): nothing
          * dispatched above crosses the next wait unpainted, and
-         * nothing undispatched is repainted. */
+         * nothing undispatched is repainted. Posts made above are NOT
+         * here — they are the next round's, painted by their own
+         * turn. */
         if (dispatched)
             tui_runtime_flush(runtime);
     }
