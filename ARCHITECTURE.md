@@ -126,14 +126,13 @@ implemented in the parent's `update()`.
 
 - **High-level**: `tui_runtime_run()` — owns the event loop, raw mode, signals.
   The loop paints what it dispatched: **no dispatched event crosses the wait
-  unpainted**. Everything dispatched after a wait (stdin bytes, external fds,
-  a lone ESC's expiry, the tick, a capability verdict, the posted-message
-  drain) is painted by ONE gated flush at the bottom of that iteration — an
-  iteration that dispatched nothing delivers nothing. Dispatches before the
-  wait (the resize reconcile; on Windows, the rebind drain) flush before it,
-  since the wait may block indefinitely. A callback that posts or mutates the
-  model from an fd or a timer therefore becomes visible with no help of its
-  own — the loop drains its queues at every batch.
+  unpainted**. Everything dispatched after a wait (the mailbox round, stdin
+  bytes, external fds, a lone ESC's expiry, the tick, a capability verdict) is
+  painted by ONE gated flush at the bottom of that iteration — an iteration
+  that dispatched nothing delivers nothing. Dispatches before the wait (the
+  resize reconcile; on Windows, the rebind drain) flush before it, since the
+  wait may block indefinitely. A callback that posts or mutates the model
+  from an fd or a timer therefore becomes visible with no help of its own.
 - **Lower-level**: caller drives `tui_runtime_start()` /
   `tui_runtime_process_input()` / `tui_runtime_flush()` / `tui_runtime_stop()`.
   There the app is the loop: the cadence above is `tui_runtime_run()`'s, and
@@ -143,11 +142,16 @@ implemented in the parent's `update()`.
   printing app output below the rendered content.
 - **Message/command scheduling**: `tui_runtime_post()` queues a message
   through the full update cycle; `tui_runtime_schedule()` queues a command
-  for direct execution. The loop drains both at every batch — a post from a
-  loop callback is dispatched and painted in the same iteration. There is no
-  wake machinery: a thread outside the loop declares its own wake source (an
-  eventfd, a pipe, an auto-reset event) in `fill_io_sources` — the
-  subscription idiom — and posts from `on_io_ready`, on the loop thread.
+  for direct execution. Delivery is async, in Elm's sense: **the mailbox is a
+  dispatch source** — its ready bit (a plain queue count; posting is
+  loop-thread-only) caps the wait to 0, one round runs per turn as the first
+  post-wait dispatch, and a post made during a turn is delivered by the next.
+  A post is prompt (one bare turn) but never re-entrant: a message produced
+  while handling an event is a future event, update() returns before it
+  runs, and each delivery is painted in its own turn. A thread outside the
+  loop declares its own wake source (an eventfd, a pipe, an auto-reset
+  event) in `fill_io_sources` — the subscription idiom — and posts from
+  `on_io_ready`, on the loop thread.
 
 ## The frame: reconcile → plan → execute
 

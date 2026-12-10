@@ -589,20 +589,23 @@ void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd);
  * Returns 0 on normal exit, -1 on error.
  *
  * The loop paints what it dispatched: no dispatched event crosses the
- * wait unpainted. Everything dispatched after a wait — stdin bytes,
- * external fds, a lone ESC's expiry, the tick, a capability verdict,
- * the posted-message drain — is painted by ONE flush at the bottom of
- * that iteration, and an iteration that dispatched nothing delivers
+ * wait unpainted. Everything dispatched after a wait — the mailbox
+ * round, stdin bytes, external fds, a lone ESC's expiry, the tick, a
+ * capability verdict — is painted by ONE flush at the bottom of that
+ * iteration, and an iteration that dispatched nothing delivers
  * nothing. A callback that posts or mutates the model from an fd or
  * a timer therefore becomes visible with no help of its own.
  *
- * There is no wake machinery: a post from a loop callback is drained
- * and painted in the same iteration. A thread OUTSIDE the loop gets
- * no such service — it declares its own wake source (an eventfd, a
- * pipe, an auto-reset event) in fill_io_sources, the subscription
- * idiom, and posts from on_io_ready, on the loop thread. The
- * lower-level embedding mode is different — there the app is the
- * loop and keeps its own drain/flush/probe_check duties. */
+ * Posts are ASYNC, in Elm's sense: the mailbox is a dispatch source,
+ * one round per turn (the wait is 0 while anything is queued), and a
+ * post made during a turn is delivered by the next one — update() is
+ * never re-entered; each delivery is painted in its own turn. A
+ * thread OUTSIDE the loop gets no such service — it declares its own
+ * wake source (an eventfd, a pipe, an auto-reset event) in
+ * fill_io_sources, the subscription idiom, and posts from
+ * on_io_ready, on the loop thread. The lower-level embedding mode is
+ * different — there the app is the loop and keeps its own
+ * drain/flush/probe_check duties. */
 int tui_runtime_run(TuiRuntime *runtime);
 
 /* Get current terminal dimensions */
@@ -610,22 +613,26 @@ int tui_runtime_get_width(TuiRuntime *runtime);
 int tui_runtime_get_height(TuiRuntime *runtime);
 
 /* Post a message to be processed through update() → cmd execution
- * (the full Elm Architecture cycle). The loop drains its queues at
- * every batch, so a post made from a loop callback (on_tick,
- * on_io_ready, on_resize) is dispatched and painted in the SAME
- * iteration. A thread outside the loop must pair its post with a
- * declared wake source (fill_io_sources) — posting alone does not
- * wake the loop. */
+ * (the full Elm Architecture cycle). Delivery is the NEXT round: the
+ * loop treats the mailbox as a dispatch source (the wait is 0 while
+ * anything is queued), so a post is prompt — one bare turn — but
+ * never re-entrant; a message produced while handling an event is a
+ * future event, and each delivery is painted in its own turn. A
+ * thread outside the loop must pair its post with a declared wake
+ * source (fill_io_sources) — posting alone does not wake the loop. */
 void tui_runtime_post(TuiRuntime *runtime, TuiMsg msg);
 
-/* Schedule a command to be executed by the batch drain, like post().
- * Any resulting message flows back through update(). Runtime takes
- * ownership of the command. */
+/* Defer a command to the mailbox, delivered by the next round like
+ * post(). Any resulting message flows back through update(). Runtime
+ * takes ownership of the command. */
 void tui_runtime_schedule(TuiRuntime *runtime, TuiCmd *cmd);
 
-/* Process all pending queued commands and messages.
- * Called automatically by tui_runtime_run().
- * Lower-level API users should call this in their own event loop. */
+/* One round of the mailbox: swap-and-process what the queues hold
+ * now, once. tui_runtime_run() calls this as its first post-wait
+ * dispatch whenever anything is queued; lower-level API users call it
+ * once per their own event-loop turn — a post made during a round is
+ * the NEXT round's, so a consumer's loop re-checks the queue each
+ * turn. */
 void tui_runtime_drain(TuiRuntime *runtime);
 
 #endif /* NACRE_RUNTIME_H */
