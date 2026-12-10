@@ -925,6 +925,42 @@ static void test_double_drain(void)
     fclose(devnull);
 }
 
+/* The ETA for tests that install on_tick without caring when it
+ * fires (quit-via-post guards, deadlock guards). The loop owns no
+ * default cadence — a tick without a declared deadline is never due,
+ * so the deadline is the test's to declare. Declared as the contract
+ * demands: ONE armed deadline, reported as the time LEFT — a constant
+ * ETA is a fresh period every ask, and every early wake pushes the
+ * deadline out. test_fill_three_in_run proves why that matters: its
+ * closed fds make poll return POLLNVAL instantly, the loop spins hot,
+ * and a constant ETA would starve the tick forever. An expired period
+ * re-arms the next one — a spinner's cadence.
+ *
+ * Shared by both platform branches: the Windows source tests below
+ * declare the same deadline, so this lives outside the _WIN32 guard. */
+static long long s_eta_deadline_ms = 0;
+
+static long long tick_test_now_ms(void)
+{
+#ifdef _WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+static int test_tick_eta_100(void *data)
+{
+    (void)data;
+    long long now = tick_test_now_ms();
+    if (s_eta_deadline_ms <= now)
+        s_eta_deadline_ms = now + 100;
+    long long left = s_eta_deadline_ms - now;
+    return left > 0 ? (int)left : 0;
+}
+
 #ifndef _WIN32
 /* Loop-integration helpers: a component that quits when it receives
  * the custom message. */
@@ -974,35 +1010,6 @@ static void tick_post_callback(void *data)
         TuiMsg msg = tui_msg_custom(WAKEUP_MSG_TYPE, NULL);
         tui_runtime_post(s_tick_runtime, msg);
     }
-}
-
-/* The ETA for tests that install on_tick without caring when it
- * fires (quit-via-post guards, deadlock guards). The loop owns no
- * default cadence — a tick without a declared deadline is never due,
- * so the deadline is the test's to declare. Declared as the contract
- * demands: ONE armed deadline, reported as the time LEFT — a constant
- * ETA is a fresh period every ask, and every early wake pushes the
- * deadline out. test_fill_three_in_run proves why that matters: its
- * closed fds make poll return POLLNVAL instantly, the loop spins hot,
- * and a constant ETA would starve the tick forever. An expired period
- * re-arms the next one — a spinner's cadence. */
-static long long s_eta_deadline_ms = 0;
-
-static long long tick_test_now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-static int test_tick_eta_100(void *data)
-{
-    (void)data;
-    long long now = tick_test_now_ms();
-    if (s_eta_deadline_ms <= now)
-        s_eta_deadline_ms = now + 100;
-    long long left = s_eta_deadline_ms - now;
-    return left > 0 ? (int)left : 0;
 }
 
 /* 100 ms until the tick has posted; -1 (block) after — the mailbox's
