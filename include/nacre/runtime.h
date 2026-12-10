@@ -590,7 +590,19 @@ NACRE_DEPRECATED(
 void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd);
 
 /* Run the full event loop (blocking). Owns raw mode, signals, select().
- * Returns 0 on normal exit, -1 on error. */
+ * Returns 0 on normal exit, -1 on error.
+ *
+ * The loop paints what it dispatched: no dispatched event crosses the
+ * wait unpainted. Everything dispatched after a wait — stdin bytes,
+ * external fds, the wakeup drain, a lone ESC's expiry, the tick, a
+ * capability verdict — is painted by ONE flush at the bottom of that
+ * iteration, and an iteration that dispatched nothing delivers
+ * nothing. A callback that posts or mutates the model from an fd or
+ * a timer therefore needs no tui_runtime_wakeup of its own to become
+ * visible. A bare wake still repaints: it is the app's "state
+ * changed outside the event system" signal. The lower-level
+ * embedding mode is different — there the app is the loop and keeps
+ * its own drain/flush/probe_check duties. */
 int tui_runtime_run(TuiRuntime *runtime);
 
 /* Get current terminal dimensions */

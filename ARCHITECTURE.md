@@ -125,8 +125,20 @@ implemented in the parent's `update()`.
 ## Runtime modes
 
 - **High-level**: `tui_runtime_run()` — owns the event loop, raw mode, signals.
+  The loop paints what it dispatched: **no dispatched event crosses the wait
+  unpainted**. Everything dispatched after a wait (stdin bytes, external fds,
+  the wakeup drain, a lone ESC's expiry, the tick, a capability verdict) is
+  painted by ONE gated flush at the bottom of that iteration — an iteration
+  that dispatched nothing delivers nothing. Dispatches before the wait (the
+  resize reconcile; on Windows, the rebind drain) flush before it, since the
+  wait may block indefinitely. A callback that posts or mutates the model from
+  an fd or a timer therefore needs no hand-rolled `tui_runtime_wakeup` to
+  become visible; a bare wake still repaints — it is the app's "state changed
+  outside the event system" signal.
 - **Lower-level**: caller drives `tui_runtime_start()` /
   `tui_runtime_process_input()` / `tui_runtime_flush()` / `tui_runtime_stop()`.
+  There the app is the loop: the cadence above is `tui_runtime_run()`'s, and
+  an embedding consumer keeps its own drain/flush/probe-check duties.
 - **Inline rendering**: `TUI_RENDER_INLINE` renders in the primary buffer (no
   alt screen) for REPL-style apps. Use `tui_runtime_finish_inline()` before
   printing app output below the rendered content.
