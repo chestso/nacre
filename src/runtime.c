@@ -2098,6 +2098,10 @@ int tui_runtime_run(TuiRuntime *runtime)
          * the POSIX loop: unset fields mean TUI_SRC_FD / no handle. */
         TuiIoSource ext[TUI_IO_SOURCE_MAX];
         size_t ext_n = 0;
+        /* A dispatch happened during the fill (the rebind drain
+         * below): it must be painted BEFORE the wait, which may block
+         * indefinitely. */
+        int prewait = 0;
         memset(ext, 0, sizeof(ext));
         if (runtime->config.fill_io_sources) {
             ext_n = runtime->config.fill_io_sources(
@@ -2157,10 +2161,12 @@ int tui_runtime_run(TuiRuntime *runtime)
                         ready |= TUI_IO_WRITE;
                     if (ne.lNetworkEvents & FD_CLOSE)
                         ready |= TUI_IO_READ | TUI_IO_WRITE;
-                    if (runtime->config.on_io_ready && ready)
+                    if (runtime->config.on_io_ready && ready) {
                         runtime->config.on_io_ready(
                             ext[i].handle, ready & ext[i].flags,
                             runtime->config.event_data);
+                        prewait = 1;
+                    }
                 }
             }
             idx_ext[i] = n_handles;
@@ -2182,6 +2188,14 @@ int tui_runtime_run(TuiRuntime *runtime)
             runtime->io_flags[i] = 0;
             runtime->io_kinds[i] = -1;
         }
+
+        /* The pre-wait batch's one paint: data that arrived between
+         * connect and the first binding was dispatched above, and no
+         * dispatched event may cross the wait unpainted — the wait may
+         * block indefinitely. Previously this dispatch was invisible
+         * until the next keystroke. */
+        if (prewait)
+            tui_runtime_flush(runtime);
 
         /* The tick's deadline (see the Unix branch). */
         DWORD timeout_ms;
@@ -2206,6 +2220,12 @@ int tui_runtime_run(TuiRuntime *runtime)
         if (esc_ms >= 0 && (wait_ms == INFINITE || (DWORD)esc_ms < wait_ms))
             wait_ms = (DWORD)esc_ms;
 
+        /* The post-wait batch (see the Unix branch): everything
+         * dispatched after the wait is painted by ONE flush at the
+         * bottom of this iteration, gated on whether anything
+         * dispatched — an idle iteration delivers nothing. */
+        int dispatched = 0;
+
         DWORD wait = WaitForMultipleObjects(n_handles, handles, FALSE,
                                             wait_ms);
 
@@ -2229,16 +2249,19 @@ int tui_runtime_run(TuiRuntime *runtime)
                 if (runtime->config.on_stdin_processed)
                     runtime->config.on_stdin_processed(
                         runtime->config.event_data);
-                tui_runtime_flush(runtime);
+                dispatched = 1; /* painted by the batch's one flush */
             }
             /* Tell reader thread we consumed the data — it can read more */
             SetEvent(runtime->stdin_consumed);
         } else if (idx_wakeup != (DWORD)-1 &&
                    wait == WAIT_OBJECT_0 + idx_wakeup) {
-            /* Wakeup event */
+            /* Wakeup event. A readable wakeup is itself the app's
+             * "state changed outside the event system" signal (a wake
+             * with nothing queued — see runtime.h), so it counts as
+             * dispatched even when the drain finds nothing queued. */
             ResetEvent(runtime->wakeup_event);
             tui_runtime_drain(runtime);
-            tui_runtime_flush(runtime);
+            dispatched = 1;
         } else if (wait != WAIT_TIMEOUT && wait < WAIT_OBJECT_0 + n_handles) {
             /* An I/O slot signaled — find which one and dispatch PER
              * source. A socket slot maps its network events to ready
@@ -2263,28 +2286,41 @@ int tui_runtime_run(TuiRuntime *runtime)
                         ready |= TUI_IO_WRITE;
                     if (ne.lNetworkEvents & FD_CLOSE)
                         ready |= TUI_IO_READ | TUI_IO_WRITE;
-                    if (runtime->config.on_io_ready && ready)
+                    if (runtime->config.on_io_ready && ready) {
                         runtime->config.on_io_ready(
                             ext[i].handle, ready & ext[i].flags,
                             runtime->config.event_data);
+                        dispatched = 1;
+                    }
                 } else {
-                    if (runtime->config.on_io_ready && ext[i].flags)
+                    if (runtime->config.on_io_ready && ext[i].flags) {
                         runtime->config.on_io_ready(
                             ext[i].handle, ext[i].flags,
                             runtime->config.event_data);
+                        dispatched = 1;
+                    }
                 }
                 break;
             }
         }
 
         /* Quiet with an ESC parked: it was the key (see the Unix branch). */
-        if (tui_runtime_input_expire(runtime))
-            tui_runtime_flush(runtime);
+        dispatched |= tui_runtime_input_expire(runtime);
 
         /* The tick is due when ITS deadline has passed (see the Unix
-         * branch). */
-        runtime_tick_due(runtime, tick_at_ms);
+         * branch). A probe settling HERE fired on_term_reply — a
+         * dispatch, painted by the same flush. */
+        dispatched |= runtime_tick_due(runtime, tick_at_ms);
+        int probe_before = runtime->probe_state;
         tui_runtime_probe_check(runtime);
+        if (probe_before == 2 && runtime->probe_state == 3)
+            dispatched = 1;
+
+        /* The batch's one paint (see the Unix branch): nothing
+         * dispatched above crosses the next wait unpainted, and
+         * nothing undispatched is repainted. */
+        if (dispatched)
+            tui_runtime_flush(runtime);
     }
 
     /* Guaranteed one-shot verdict (see the Unix branch): a vanished
