@@ -14,6 +14,10 @@ EXTRA_DIST = \
     scripts/sync-unicode-tables.sh \
     scripts/test-watchdog.sh \
     README.md \
+    ARCHITECTURE.md \
+    CONTRIBUTING.md \
+    docs/USING-NACRE.md \
+    docs/pulse.c \
     TODO.md \
     NEWS \
     ChangeLog \
