@@ -440,7 +440,11 @@ static size_t format_style_open(const TuiStyle *s, char *buf, size_t bufsize)
         break;
     case TUI_COLOR_ANSI16:
     {
-        char p[8];
+        /* Sized for any int: the color struct is public, so v.ansi can
+         * arrive out of the 0..15 range the constructor enforces, and a
+         * truncated parameter would be a wrong SGR rather than a clamped
+         * one. ("%d" is at most 11 bytes + NUL; ANSI256 adds "38;5;".) */
+        char p[16];
         snprintf(p, sizeof(p), "%d",
                  s->fg.v.ansi < 8 ? 30 + s->fg.v.ansi : 90 + s->fg.v.ansi - 8);
         ADD_PARAM(p);
@@ -448,7 +452,7 @@ static size_t format_style_open(const TuiStyle *s, char *buf, size_t bufsize)
     }
     case TUI_COLOR_ANSI256:
     {
-        char p[16];
+        char p[24];
         snprintf(p, sizeof(p), "38;5;%d", s->fg.v.ansi);
         ADD_PARAM(p);
         break;
@@ -469,7 +473,7 @@ static size_t format_style_open(const TuiStyle *s, char *buf, size_t bufsize)
         break;
     case TUI_COLOR_ANSI16:
     {
-        char p[8];
+        char p[16]; /* as above: any int fits, out-of-range included */
         snprintf(p, sizeof(p), "%d",
                  s->bg.v.ansi < 8 ? 40 + s->bg.v.ansi
                                   : 100 + s->bg.v.ansi - 8);
@@ -478,7 +482,7 @@ static size_t format_style_open(const TuiStyle *s, char *buf, size_t bufsize)
     }
     case TUI_COLOR_ANSI256:
     {
-        char p[16];
+        char p[24];
         snprintf(p, sizeof(p), "48;5;%d", s->bg.v.ansi);
         ADD_PARAM(p);
         break;
