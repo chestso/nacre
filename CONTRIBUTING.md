@@ -44,6 +44,12 @@ Out-of-tree builds are supported: `mkdir build && cd build && ../configure && ma
 The default (no flag) build has ASan+UBSan enabled. Use `--enable-debug` for a
 clean debug build without sanitizers.
 
+The mode is visible from the outside, in the installed `nacre.pc`: a
+sanitized build writes `-fsanitize=address,undefined` into its `Libs` line,
+the other two write nothing (see § Linking against nacre after install).
+Passing your own `CFLAGS` suppresses the default mode entirely — configure
+adds no sanitizer flags then, and neither does the `.pc`, so you own them.
+
 ### Windows build
 
 ```sh
@@ -62,6 +68,23 @@ gcc -o myapp myapp.c $(pkg-config --cflags --libs nacre)
 ```
 
 A `nacre.pc` pkg-config file is generated and installed alongside the library.
+
+nacre installs a static archive and nothing else, so the archive carries no
+record of what it was linked against. If it was built with sanitizers — the
+default Unix configuration — then a program linking it must link the
+sanitizer runtime too, or the link fails with hundreds of `undefined
+reference to __asan_*`. The `.pc` answers that: `Libs` reads
+
+```
+Libs: -L${libdir} -fsanitize=address,undefined -lnacre     # sanitized build
+Libs: -L${libdir} -lnacre                                  # debug or release
+```
+
+so `pkg-config --libs nacre` always describes the archive actually installed,
+and the one-line `gcc` above works against either. The flags go on the link
+line only; the consumer's own translation units are not instrumented, which
+is why `Cflags` stays just `-I${includedir}`. Add `-fsanitize=address` to
+your own compile line if you want your code instrumented as well.
 
 ## Testing
 
@@ -185,7 +208,12 @@ decorative single-line dividers with optional title. `tui_style_get_width()` /
 ## Gotchas
 
 - **Default build has sanitizers**: Running `./configure` without flags
-  enables ASan+UBSan. Use `--enable-debug` for a clean debug build.
+  enables ASan+UBSan. Use `--enable-debug` for a clean debug build. The
+  installed `nacre.pc` records the choice — a sanitized build carries
+  `-fsanitize=address,undefined` in `Libs`, the others carry none — so a
+  consumer linking `libnacre.a` by hand instead of through pkg-config must
+  pass those flags to its own link line, and an app that ships wants a
+  `--enable-release` install.
 - **`-Werror` is on**: All warnings are errors. New code must compile cleanly.
 - **`tui_textinput_update()` return value**: Returns `TuiUpdateResult` with a
   `TuiCmd *` that the caller must free. Forgetting this leaks memory.

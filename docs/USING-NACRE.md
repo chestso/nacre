@@ -279,6 +279,14 @@ cc -std=c11 -Wall -Wextra -Werror -o pulse pulse.c \
 ./pulse --demo     # headless walk-through, prints every frame + its bytes
 ```
 
+That command works against either nacre build: a default `./configure`
+produces an ASan+UBSan development build, and its installed `nacre.pc` carries
+the sanitizer flags in `Libs` so the link resolves; a `--enable-release`
+build installs a `.pc` with no sanitizer flags. Install nacre with
+`--enable-release` if the app you are building is going to ship — a sanitized
+library is a development build, and its reports are about nacre as much as
+about your code.
+
 ### 2.2 The source
 
 ```c

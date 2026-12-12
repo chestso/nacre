@@ -53,6 +53,31 @@ jobs:
             core*
           retention-days: 7
 
+      # The README's quickstart is `cc docs/pulse.c $(pkg-config --cflags --libs
+      # nacre)`. nacre installs a static archive only, so nothing but the .pc
+      # can carry what the archive needs to link; prove that advertised line
+      # works for the default (ASan+UBSan) install and for a release one.
+      - name: The installed .pc links the example app
+        run: |
+          top=$(pwd)
+          for mode in sanitized release; do
+            mode_flag=
+            if [ "$mode" = release ]; then mode_flag=--enable-release; fi
+            mkdir -p "$top/pkgconf/$mode/build"
+            (
+              cd "$top/pkgconf/$mode/build"
+              "$top/configure" $mode_flag --prefix="$top/pkgconf/$mode/inst"
+              make -j"$(nproc)"
+              make install
+            )
+            export PKG_CONFIG_PATH="$top/pkgconf/$mode/inst/lib/pkgconfig"
+            cc -std=c11 -Wall -Wextra -Werror -o "$top/pkgconf/$mode/pulse" \
+              "$top/docs/pulse.c" \
+              $(pkg-config --cflags --libs nacre)
+            "$top/pkgconf/$mode/pulse" --demo >/dev/null
+            unset PKG_CONFIG_PATH
+          done
+
   windows:
     name: Windows (UCRT64)
     runs-on: windows-latest

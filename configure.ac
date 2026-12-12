@@ -50,6 +50,15 @@ dnl Optional: tmux for end-to-end terminal tests (`make check-tmux`)
 AC_CHECK_PROG([TMUX], [tmux], [yes], [no])
 AM_CONDITIONAL([HAVE_TMUX], [test "x$TMUX" = "xyes"])
 
+dnl Sanitizer runtime flags for a sanitized build, empty otherwise.  nacre
+dnl installs a static archive only, so a program linking it must link the
+dnl sanitizer runtime itself: there is no shared object to record the
+dnl dependency in.  nacre.pc exports these in its Libs line, so
+dnl `pkg-config --libs nacre` yields a link line that works against the
+dnl archive actually installed.
+NACRE_SANITIZER_FLAGS=""
+AC_SUBST([NACRE_SANITIZER_FLAGS])
+
 dnl Build mode selection (--enable-release > --enable-debug > default ASan)
 AC_ARG_ENABLE([debug],
   [AS_HELP_STRING([--enable-debug],
@@ -77,8 +86,9 @@ elif test "x$user_cflags" = "x"; then
     CFLAGS="-O1 -g3 -fno-omit-frame-pointer -fno-common"
     AC_MSG_NOTICE([Debug mode (no ASan on Windows): CFLAGS=$CFLAGS])
   else
-    CFLAGS="-O1 -g3 -fno-omit-frame-pointer -fno-common -fsanitize=address,undefined -fno-sanitize-recover=undefined"
-    LDFLAGS="-fsanitize=address,undefined $LDFLAGS"
+    NACRE_SANITIZER_FLAGS="-fsanitize=address,undefined"
+    CFLAGS="-O1 -g3 -fno-omit-frame-pointer -fno-common $NACRE_SANITIZER_FLAGS -fno-sanitize-recover=undefined"
+    LDFLAGS="$NACRE_SANITIZER_FLAGS $LDFLAGS"
     AC_MSG_NOTICE([ASan+UBSan mode (default): CFLAGS=$CFLAGS])
   fi
 fi

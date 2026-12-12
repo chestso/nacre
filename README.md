@@ -53,6 +53,14 @@ cc -o pulse docs/pulse.c $(pkg-config --cflags --libs nacre)
 ./pulse
 ```
 
+That is a development install: `./configure` with no flag builds with
+AddressSanitizer and UndefinedBehaviorSanitizer on Unix, and the installed
+`nacre.pc` carries those sanitizer flags in its `Libs` line, so the `cc`
+command above links against the archive that was actually installed. For a
+production install, configure with `--enable-release` instead and the same
+two commands produce an unsanitized build with an unsanitized `.pc`. Details
+in [CONTRIBUTING.md](CONTRIBUTING.md) § Configure flags.
+
 An app is one `TuiComponent`, and `update` is the only place state changes:
 
 ```c
@@ -510,9 +518,13 @@ make check          # unit tests + tmux end-to-end tests
 make install
 ```
 
-The default configuration builds with ASan and UBSan on Unix; use
-`./configure --enable-release` for a production build, and `make format` to
-run clang-format, shfmt and dprint. Configure flags, the Windows/MSYS2 build
+The default configuration is a development build with ASan and UBSan on Unix;
+use `./configure --enable-release` for a production build, and `make format` to
+run clang-format, shfmt and dprint. Because nacre installs only a static
+archive, the sanitizer runtime is not recorded in it: `nacre.pc` carries the
+sanitizer flags in its `Libs` line whenever the installed archive is
+instrumented and leaves them out otherwise, so `pkg-config --libs nacre`
+matches the build you installed. Configure flags, the Windows/MSYS2 build
 and linking against the installed library are in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

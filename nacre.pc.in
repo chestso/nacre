@@ -7,4 +7,4 @@ Name: nacre
 Description: Terminal UI library using the Elm Architecture
 Version: @NACRE_VERSION@
 Cflags: -I${includedir}
-Libs: -L${libdir} -lnacre @SOCKET_LIBS@
+Libs: -L${libdir} @NACRE_SANITIZER_FLAGS@ -lnacre @SOCKET_LIBS@
