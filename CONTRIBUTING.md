@@ -86,6 +86,16 @@ line only; the consumer's own translation units are not instrumented, which
 is why `Cflags` stays just `-I${includedir}`. Add `-fsanitize=address` to
 your own compile line if you want your code instrumented as well.
 
+CI links a consumer through the installed `.pc` rather than trusting the
+file: on GNU/Linux in both build modes against `docs/pulse.c`, and on
+Windows against a small consumer that pulls `runtime.o` out of the archive,
+which is what proves the `-lws2_32` in `Libs` is there. A consumer program
+of your own is a good sanity check for a prefix you did not build:
+
+```sh
+pkg-config --libs nacre     # the link line, before anything goes wrong
+```
+
 ## Testing
 
 - **Unit tests**: 8 plain-C test binaries in `tests/` (`test_ansi`,

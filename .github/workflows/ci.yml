@@ -115,6 +115,39 @@ jobs:
       - name: Build + test (unit only; tmux e2e is Unix-only)
         run: ./scripts/build-ucrt64.sh
 
+      # The README's quickstart links through `pkg-config --cflags --libs
+      # nacre`, and on Windows that line has to carry -lws2_32 for the
+      # runtime's wait set — nothing else records it, since nacre installs
+      # only a static archive. Prove the installed .pc carries it by linking
+      # a consumer that pulls runtime.o out of the archive (docs/pulse.c
+      # itself is POSIX-only, so it cannot stand in on this platform).
+      - name: The installed .pc links a consumer
+        run: |
+          top=$(pwd)
+          mkdir -p "$top/pkgconf-win/build"
+          (
+            cd "$top/pkgconf-win/build"
+            "$top/configure" --prefix="$top/pkgconf-win/inst"
+            make -j"$(nproc)"
+            make install
+          )
+          export PKG_CONFIG_PATH="$top/pkgconf-win/inst/lib/pkgconfig"
+          echo "pkg-config --libs nacre: $(pkg-config --libs nacre)"
+          pkg-config --libs nacre | grep -q -- '-lws2_32'
+          printf '%s\n' \
+            '#include <nacre/tui.h>' \
+            '#include <stdio.h>' \
+            'int main(void)' \
+            '{' \
+            '    int (*run)(TuiRuntime *) = tui_runtime_run;' \
+            '    puts(run ? "consumer linked" : "consumer unlinked");' \
+            '    return run ? 0 : 1;' \
+            '}' > "$top/pkgconf-win/consumer.c"
+          cc -std=c11 -Wall -Wextra -Werror -o "$top/pkgconf-win/consumer.exe" \
+            "$top/pkgconf-win/consumer.c" \
+            $(pkg-config --cflags --libs nacre)
+          "$top/pkgconf-win/consumer.exe"
+
       - name: Upload test logs on failure
         if: failure()
         uses: actions/upload-artifact@v7
