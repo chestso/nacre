@@ -19,7 +19,6 @@ EXTRA_DIST = \
     docs/USING-NACRE.md \
     docs/pulse.c \
     TODO.md \
-    NEWS \
     ChangeLog \
     AUTHORS \
     COPYING \
