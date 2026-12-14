@@ -451,7 +451,7 @@ static void show(TuiRuntime *rt, FILE *sink, long *from, const char *what)
 
 /* The embedding mode: the app IS the loop. It owns drain, flush and
  * the probe, and every step stays explicit, which is what makes this
- * mode the one a test harness uses. */
+ * mode the one tests use. */
 static int run_demo(void)
 {
     FILE *sink = tmpfile(); /* a terminal that answers nothing */
@@ -462,7 +462,7 @@ static int run_demo(void)
         fclose(sink);
         return 1;
     }
-    /* -1: arm no probe deadline. The harness feeds the answer (here:
+    /* -1: arm no probe deadline. The test feeds the answer (here:
      * none) and settles the probe itself — never the clock. */
     TuiRuntime *rt = app_runtime(a, sink, -1);
     if (!rt) {

@@ -3,7 +3,9 @@
 This is the on-ramp for someone who has never written a nacre app.
 [ARCHITECTURE.md](../ARCHITECTURE.md) and
 [CONTRIBUTING.md](../CONTRIBUTING.md) cover the internals; this document
-covers how to build one and where the design bends.
+covers how to build one and where the design bends. For the per-function
+reference (every entry point, with small examples), see
+[API.md](API.md).
 
 Everything here is checked against nacre **0.16.0**. The mini app in §2 is
 [`pulse.c`](pulse.c): it compiles with `-Wall -Wextra -Werror` against an
@@ -743,7 +745,7 @@ static void show(TuiRuntime *rt, FILE *sink, long *from, const char *what)
 
 /* The embedding mode: the app IS the loop. It owns drain, flush and
  * the probe, and every step stays explicit, which is what makes this
- * mode the one a test harness uses. */
+ * mode the one tests use. */
 static int run_demo(void)
 {
     FILE *sink = tmpfile(); /* a terminal that answers nothing */
@@ -754,7 +756,7 @@ static int run_demo(void)
         fclose(sink);
         return 1;
     }
-    /* -1: arm no probe deadline. The harness feeds the answer (here:
+    /* -1: arm no probe deadline. The test feeds the answer (here:
      * none) and settles the probe itself — never the clock. */
     TuiRuntime *rt = app_runtime(a, sink, -1);
     if (!rt) {
@@ -1214,7 +1216,7 @@ mis-laying-out. Env-derived fields (`truecolor`, `iterm2_images`,
 (`kitty_graphics`, `cell_w_px`, `kbd_protocol`, …) are not.
 
 Hosts that know the answer is not coming call
-`tui_runtime_probe_settle(rt)`; a harness that arms no deadline
+`tui_runtime_probe_settle(rt)`; one that arms no deadline
 (`probe_timeout_ms = -1`) **must**, because nothing else will.
 
 ---
@@ -1440,7 +1442,7 @@ from Bubbletea v1's shape, and in three places it is more Elm than that.
 
 ### Testing a nacre app
 
-The embedding mode is the test mode. The pattern (nevermore's harness):
+The embedding mode is the test mode. The pattern (nevermore's test setup):
 
 ```c
 TuiRuntimeConfig cfg = { .raw_mode = 0, .output = tmpfile(),
@@ -1466,7 +1468,7 @@ write count is nacre's own invariant.
 ## 7. Appendix: replacing the loop
 
 `tui_runtime_run` is a convenience, and you can replace it. If you own
-the event loop (an existing server, a test harness, a Lisp host), do what
+the event loop (an existing server, a test setup, a Lisp host), do what
 §3.1's turn does:
 
 ```
@@ -1495,7 +1497,7 @@ high-level loop discharges: **drain once per turn** (a single round),
 The probe deserves one caveat: the high-level loop caps its wait by the
 probe's own deadline (`runtime_probe_wait_ms` is internal), so a loop of
 your own that can block indefinitely should arm `probe_timeout_ms = -1`
-and call `tui_runtime_probe_settle(rt)` itself — the harness shape, where
+and call `tui_runtime_probe_settle(rt)` itself, the shape tests take, where
 the host knows when no answer is coming.
 
 `tui_runtime_exec` exists for this mode — performing a Cmd from outside

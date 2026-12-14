@@ -17,10 +17,10 @@ EXTRA_DIST = \
     ARCHITECTURE.md \
     CONTRIBUTING.md \
     docs/USING-NACRE.md \
+    docs/API.md \
     docs/pulse.c \
     TODO.md \
     ChangeLog \
-    AUTHORS \
     COPYING \
     .clang-format
 
