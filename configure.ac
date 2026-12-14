@@ -4,7 +4,7 @@ dnl Process this file with autoconf to produce a configure script.
 AC_PREREQ([2.69])
 AC_INIT([nacre],
         m4_esyscmd_s([cat version 2>/dev/null || echo "0.0.0-unknown"]),
-        [thomasc1971@hotmail.com])
+        [])
 AC_CONFIG_SRCDIR([src/msg.c])
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_AUX_DIR([build-aux])
