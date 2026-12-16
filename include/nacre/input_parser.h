@@ -85,4 +85,13 @@ void tui_input_parser_release_reply(TuiInputParser *parser);
 int tui_input_parser_next_reply(TuiInputParser *parser, char **text,
                                 size_t *len);
 
+/* Enable OSC 5522 clipboard replies: once enabled, a complete read
+ * reply is reassembled into a TUI_MSG_CLIPBOARD from parse()/feed()
+ * instead of being parked on the probe ring. `max_bytes` is the cap on
+ * one transfer (0 = 16 MiB). Idempotent: a second call keeps the first
+ * assembler. reset() abandons an open transfer without emitting a
+ * message. */
+void tui_input_parser_enable_clipboard(TuiInputParser *parser,
+                                       size_t max_bytes);
+
 #endif /* NACRE_INPUT_PARSER_H */

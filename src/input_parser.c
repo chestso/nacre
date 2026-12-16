@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clipboard_read.h"
+
 /* Parser states */
 typedef enum
 {
@@ -25,7 +27,10 @@ typedef enum
 static const unsigned char PASTE_END_MARKER[6] = { 0x1B, '[', '2', '0', '1',
                                                    '~' };
 
-#define REPLY_MAX_BYTES  4096
+/* A 5522 DATA chunk is up to 4096 raw bytes (~5.5 KiB of base64), and a
+ * terminal may chunk bigger than the spec asks; the capture buffer must
+ * hold a whole packet. */
+#define REPLY_MAX_BYTES  65536
 #define REPLY_MAX_QUEUED 32
 
 /* Input parser structure */
@@ -69,6 +74,10 @@ struct TuiInputParser
     unsigned char *reply_queue[REPLY_MAX_QUEUED];
     size_t reply_qlen[REPLY_MAX_QUEUED];
     int reply_qread, reply_qcount;
+
+    /* OSC 5522 clipboard reassembler (NULL until enabled). */
+    TuiClipAsm *clipboard;
+    int in_osc; /* the current string was opened by OSC, not DCS/APC/etc. */
 };
 
 /* Grow paste_buf to hold at least `needed` bytes. Returns 0 on success,
@@ -122,9 +131,6 @@ static void paste_buf_append(TuiInputParser *p, const unsigned char *data,
  * terminal echoing OSC 52, an image passthrough, a hostile stream)
  * cannot make the ring grow without bound. Unclaimed captures are
  * dropped. */
-#define REPLY_MAX_BYTES  4096
-#define REPLY_MAX_QUEUED 32
-
 static void reply_capture_begin(TuiInputParser *p)
 {
     p->reply_len = 0;
@@ -175,6 +181,43 @@ static void reply_capture_finish(TuiInputParser *p)
         return; /* a truncated reply is not decodable */
     reply_queue_payload(p, p->reply_buf, p->reply_len);
     p->reply_len = 0;
+}
+
+/* Finish an OSC string. An OSC 5522 payload goes to the clipboard
+ * reassembler when it is enabled, never to the probe ring; anything
+ * else keeps today's capture-and-park path. Returns 1 when the payload
+ * produced a TUI_MSG_CLIPBOARD in *msg. */
+static int osc_finish(TuiInputParser *p, TuiMsg *msg)
+{
+    p->in_osc = 0;
+    if (p->clipboard && p->reply_len >= 5 &&
+        memcmp(p->reply_buf, "5522;", 5) == 0) {
+        TuiClipboardMsg ev;
+        memset(&ev, 0, sizeof(ev));
+        int got = p->reply_truncated
+                      ? tui_clipasm_abort(p->clipboard, &ev)
+                      : tui_clipasm_feed(p->clipboard,
+                                         (const char *)p->reply_buf,
+                                         p->reply_len, &ev);
+        p->reply_len = 0;
+        p->reply_truncated = 0;
+        if (got) {
+            *msg = tui_msg_clipboard(&ev);
+            return 1;
+        }
+        return 0;
+    }
+    reply_capture_finish(p);
+    return 0;
+}
+
+/* Enable routing of OSC 5522 clipboard replies to the reassembler.
+ * Idempotent: a second call keeps the first assembler (and its cap). */
+void tui_input_parser_enable_clipboard(TuiInputParser *p, size_t max_bytes)
+{
+    if (!p || p->clipboard)
+        return;
+    p->clipboard = tui_clipasm_new(max_bytes);
 }
 
 /* Mark that a probe is outstanding: subsequent captures are parked for
@@ -238,6 +281,7 @@ void tui_input_parser_free(TuiInputParser *parser)
 {
     if (parser) {
         tui_input_parser_release_reply(parser);
+        tui_clipasm_free(parser->clipboard);
         free(parser->paste_buf);
         free(parser);
     }
@@ -275,6 +319,18 @@ void tui_input_parser_reset(TuiInputParser *parser)
     parser->has_pending = 0;
     parser->reply_len = 0;
     parser->reply_truncated = 0;
+    parser->in_osc = 0;
+    if (parser->clipboard) {
+        /* A reset abandons an open transfer; it is not a reply. */
+        TuiClipboardMsg ev;
+        memset(&ev, 0, sizeof(ev));
+        if (tui_clipasm_abort(parser->clipboard, &ev)) {
+            free(ev.id);
+            free(ev.pw);
+            free(ev.mime);
+            free(ev.data);
+        }
+    }
     /* paste_buf retained for reuse across pastes. */
 }
 
@@ -779,6 +835,7 @@ int tui_input_parser_feed(TuiInputParser *parser, unsigned char byte,
         } else if (byte == ']') {
             /* OSC string — not key input; parked for a capability probe */
             reply_capture_begin(parser);
+            parser->in_osc = 1;
             parser->state = PARSER_STATE_OSC;
             return 0;
         } else if (byte == 'P' || byte == '_' || byte == '^' || byte == 'X') {
@@ -786,6 +843,7 @@ int tui_input_parser_feed(TuiInputParser *parser, unsigned char byte,
              * introducer is dropped; the payload starts with the next
              * byte (kitty's "G", XTVERSION's ">"). */
             reply_capture_begin(parser);
+            parser->in_osc = 0;
             parser->state = PARSER_STATE_STRING;
             return 0;
         } else if (byte == 0x7F || byte == 0x08) {
@@ -878,9 +936,8 @@ int tui_input_parser_feed(TuiInputParser *parser, unsigned char byte,
     case PARSER_STATE_OSC:
         /* OSC payload until BEL or ST (ESC \). */
         if (byte == 0x07) {
-            reply_capture_finish(parser);
             parser->state = PARSER_STATE_GROUND;
-            return 0;
+            return osc_finish(parser, msg);
         }
         if (byte == 0x1B) {
             parser->state = PARSER_STATE_STRING_ESC;
@@ -904,8 +961,10 @@ int tui_input_parser_feed(TuiInputParser *parser, unsigned char byte,
          * Re-dispatching the follower through the string state keeps
          * that decision in one place. */
         if (byte == '\\') {
-            reply_capture_finish(parser);
             parser->state = PARSER_STATE_GROUND;
+            if (parser->in_osc)
+                return osc_finish(parser, msg);
+            reply_capture_finish(parser);
             return 0;
         }
         reply_capture_byte(parser, 0x1B);

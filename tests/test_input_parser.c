@@ -10,6 +10,8 @@
 #include <nacre/input_parser.h>
 #include <nacre/msg.h>
 
+#include "base64.h"
+
 static int tests_run = 0;
 static int tests_passed = 0;
 
@@ -976,6 +978,279 @@ static void test_osc_title_is_not_a_reply(void)
     tui_msg_free(&msgs[0]);
 }
 
+/* ----- OSC 5522 clipboard replies --------------------------------------- */
+
+#define CLIP_PW_B64 "b3RwLTAxMjM0NTY3ODlhYmNkZWY="
+
+#define CLIP_PASTE_EVENT_ST                                  \
+    "\033]5522;type=read:status=OK:pw=" CLIP_PW_B64 "\033\\" \
+    "\033]5522;type=read:status=DATA:mime=Lg==;"             \
+    "aW1hZ2UvcG5nIHRleHQvcGxhaW4K\033\\"                     \
+    "\033]5522;type=read:status=DONE\033\\"
+
+static void assert_types_event(const TuiMsg *m)
+{
+    assert(m->type == TUI_MSG_CLIPBOARD);
+    assert(m->data.clip.kind == TUI_CLIP_TYPES);
+    assert(m->data.clip.primary == 0);
+    assert(m->data.clip.data != NULL);
+    assert(strcmp(m->data.clip.data, "image/png text/plain") == 0);
+    assert(m->data.clip.pw != NULL);
+    assert(strcmp(m->data.clip.pw, "otp-0123456789abcdef") == 0);
+}
+
+static char *clip_osc_data_packet(const char *mime_b64,
+                                  const unsigned char *bytes, size_t n)
+{
+    size_t b64len = NACRE_BASE64_ENCODED_LEN(n);
+    char *b64 = malloc(b64len + 1);
+    assert(b64 != NULL);
+    nacre_base64_encode(bytes, n, b64, b64len);
+    b64[b64len] = '\0';
+    static const char prefix[] = "\033]5522;type=read:status=DATA:mime=";
+    static const char suffix[] = "\033\\";
+    size_t cap = sizeof(prefix) - 1 + strlen(mime_b64) + 1 + b64len +
+                 sizeof(suffix);
+    char *p = malloc(cap);
+    assert(p != NULL);
+    snprintf(p, cap, "%s%s;%s%s", prefix, mime_b64, b64, suffix);
+    free(b64);
+    return p;
+}
+
+static int parse_buf(TuiInputParser *p, const char *input, TuiMsg *msgs,
+                     int max)
+{
+    return tui_input_parser_parse(p, (const unsigned char *)input,
+                                  strlen(input), msgs, max);
+}
+
+static void test_clip_paste_event_one_call(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    TuiMsg msgs[8];
+    int n = parse_buf(p, CLIP_PASTE_EVENT_ST, msgs, 8);
+    assert(n == 1);
+    assert_types_event(&msgs[0]);
+    tui_msg_free(&msgs[0]);
+
+    /* Enabling twice keeps the first assembler, not the second cap. */
+    tui_input_parser_enable_clipboard(p, 4);
+    n = parse_buf(p, CLIP_PASTE_EVENT_ST, msgs, 8);
+    assert(n == 1);
+    assert_types_event(&msgs[0]);
+    tui_msg_free(&msgs[0]);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_paste_event_byte_at_a_time(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    const char *ev = CLIP_PASTE_EVENT_ST;
+    TuiMsg got[4];
+    int ngot = 0;
+    for (size_t i = 0; i < strlen(ev); i++) {
+        TuiMsg m;
+        if (tui_input_parser_feed(p, (unsigned char)ev[i], &m)) {
+            assert(ngot < 4);
+            got[ngot++] = m;
+        }
+    }
+    assert(ngot == 1);
+    assert_types_event(&got[0]);
+    tui_msg_free(&got[0]);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_paste_event_bel_terminated(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    const char *ev = "\033]5522;type=read:status=OK:pw=" CLIP_PW_B64 "\007"
+                     "\033]5522;type=read:status=DATA:mime=Lg==;"
+                     "aW1hZ2UvcG5nIHRleHQvcGxhaW4K\007"
+                     /* A malformed packet in the middle is ignored. */
+                     "\033]5522;type=read;status=bad\007"
+                     "\033]5522;type=read:status=DONE\007";
+    TuiMsg msgs[8];
+    int n = parse_buf(p, ev, msgs, 8);
+    assert(n == 1);
+    assert_types_event(&msgs[0]);
+    tui_msg_free(&msgs[0]);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_data_reply_split_over_packets(void)
+{
+    unsigned char pattern[10000];
+    for (size_t i = 0; i < sizeof(pattern); i++)
+        pattern[i] = (unsigned char)((i * 7 + 3) & 0xFF);
+
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    TuiMsg msgs[4];
+    const char *ok = "\033]5522;type=read:status=OK\033\\";
+    assert(parse_buf(p, ok, msgs, 4) == 0);
+
+    static const char mime[] = "aW1hZ2UvcG5n";
+    char *c1 = clip_osc_data_packet(mime, pattern, 4096);
+    char *c2 = clip_osc_data_packet(mime, pattern + 4096, 4096);
+    char *c3 = clip_osc_data_packet(mime, pattern + 8192, 1808);
+    assert(strlen(c1) > 4096); /* the capture buffer had to grow past 4 KiB */
+    assert(parse_buf(p, c1, msgs, 4) == 0);
+    assert(parse_buf(p, c2, msgs, 4) == 0);
+    assert(parse_buf(p, c3, msgs, 4) == 0);
+    free(c1);
+    free(c2);
+    free(c3);
+
+    const char *done = "\033]5522;type=read:status=DONE\033\\";
+    int n = parse_buf(p, done, msgs, 4);
+    assert(n == 1);
+    assert(msgs[0].type == TUI_MSG_CLIPBOARD);
+    assert(msgs[0].data.clip.kind == TUI_CLIP_DATA);
+    assert(msgs[0].data.clip.mime != NULL);
+    assert(strcmp(msgs[0].data.clip.mime, "image/png") == 0);
+    assert(msgs[0].data.clip.len == sizeof(pattern));
+    assert(msgs[0].data.clip.data != NULL);
+    assert(msgs[0].data.clip.data[sizeof(pattern)] == '\0');
+    assert(memcmp(msgs[0].data.clip.data, pattern, sizeof(pattern)) == 0);
+    tui_msg_free(&msgs[0]);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_keys_interleaved_with_packets(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    const char *seq = "\033]5522;type=read:status=OK\033\\"
+                      "a"
+                      "\033]5522;type=read:status=DATA:mime="
+                      "dGV4dC9wbGFpbg==;aGk=\033\\"
+                      "b"
+                      "\033]5522;type=read:status=DONE\033\\";
+    TuiMsg msgs[8];
+    int n = parse_buf(p, seq, msgs, 8);
+    assert(n == 3);
+    assert(msgs[0].type == TUI_MSG_KEY_PRESS);
+    assert(msgs[0].data.key.rune == 'a');
+    assert(msgs[1].type == TUI_MSG_KEY_PRESS);
+    assert(msgs[1].data.key.rune == 'b');
+    assert(msgs[2].type == TUI_MSG_CLIPBOARD);
+    assert(msgs[2].data.clip.kind == TUI_CLIP_DATA);
+    assert(strcmp(msgs[2].data.clip.data, "hi") == 0);
+    for (int i = 0; i < n; i++)
+        tui_msg_free(&msgs[i]);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_da1_still_queued_mid_transfer(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_claim_reply(p);
+    tui_input_parser_enable_clipboard(p, 0);
+    TuiMsg msgs[4];
+    assert(parse_buf(p, "\033]5522;type=read:status=OK\033\\", msgs, 4) ==
+           0);
+    assert(parse_buf(p, "\033[?1;2;4c", msgs, 4) == 0);
+    assert(parse_buf(p,
+                     "\033]5522;type=read:status=DATA:mime="
+                     "dGV4dC9wbGFpbg==;aGVsbG8=\033\\",
+                     msgs, 4) == 0);
+    int n = parse_buf(p, "\033]5522;type=read:status=DONE\033\\", msgs, 4);
+    assert(n == 1);
+    assert(msgs[0].type == TUI_MSG_CLIPBOARD);
+    assert(strcmp(msgs[0].data.clip.data, "hello") == 0);
+    tui_msg_free(&msgs[0]);
+
+    char *payload = NULL;
+    size_t len = 0;
+    assert(tui_input_parser_next_reply(p, &payload, &len) == 1);
+    assert(strcmp(payload, "[?1;2;4c") == 0);
+    free(payload);
+    payload = NULL;
+    assert(tui_input_parser_next_reply(p, &payload, &len) == 0);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_oversized_packet_aborts_transfer(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    TuiMsg msgs[4];
+    assert(parse_buf(p, "\033]5522;type=read:status=OK\033\\", msgs, 4) ==
+           0);
+
+    static const char head[] =
+        "\033]5522;type=read:status=DATA:mime=dGV4dC9wbGFpbg==;";
+    size_t biglen = 70000;
+    size_t cap = sizeof(head) - 1 + biglen + 3;
+    char *big = malloc(cap);
+    assert(big != NULL);
+    memcpy(big, head, sizeof(head) - 1);
+    memset(big + sizeof(head) - 1, 'A', biglen);
+    size_t total = sizeof(head) - 1 + biglen;
+    big[total++] = 0x1B;
+    big[total++] = '\\';
+    big[total] = '\0';
+
+    int n = tui_input_parser_parse(p, (const unsigned char *)big, total, msgs,
+                                   4);
+    assert(n == 1);
+    assert(msgs[0].type == TUI_MSG_CLIPBOARD);
+    assert(msgs[0].data.clip.kind == TUI_CLIP_ERROR);
+    assert(msgs[0].data.clip.data != NULL);
+    assert(strcmp(msgs[0].data.clip.data, "EIO") == 0);
+    tui_msg_free(&msgs[0]);
+    free(big);
+
+    /* The stream recovers: the next DONE has no open transfer. */
+    n = parse_buf(p, "\033]5522;type=read:status=DONE\033\\", msgs, 4);
+    assert(n == 0);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_disabled_by_default(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    TuiMsg msgs[8];
+    int n = parse_buf(p, CLIP_PASTE_EVENT_ST, msgs, 8);
+    assert(n == 0);
+    char *payload = NULL;
+    size_t len = 0;
+    assert(tui_input_parser_next_reply(p, &payload, &len) == 0);
+    tui_input_parser_free(p);
+}
+
+static void test_clip_reset_abandons_transfer(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_enable_clipboard(p, 0);
+    TuiMsg msgs[4];
+    assert(parse_buf(p, "\033]5522;type=read:status=OK\033\\", msgs, 4) ==
+           0);
+    tui_input_parser_reset(p);
+    assert(parse_buf(p, "\033]5522;type=read:status=DONE\033\\", msgs, 4) ==
+           0);
+    /* The assembler still works for a fresh event after the reset. */
+    int n = parse_buf(p, CLIP_PASTE_EVENT_ST, msgs, 8);
+    assert(n == 1);
+    assert_types_event(&msgs[0]);
+    tui_msg_free(&msgs[0]);
+    tui_input_parser_free(p);
+}
+
 int main(void)
 {
     printf("Running input parser tests...\n");
@@ -1052,6 +1327,16 @@ int main(void)
     RUN_TEST(test_stray_st_after_a_reply_is_not_a_key);
     RUN_TEST(test_alt_letter_still_parses);
     RUN_TEST(test_osc_title_is_not_a_reply);
+
+    RUN_TEST(test_clip_paste_event_one_call);
+    RUN_TEST(test_clip_paste_event_byte_at_a_time);
+    RUN_TEST(test_clip_paste_event_bel_terminated);
+    RUN_TEST(test_clip_data_reply_split_over_packets);
+    RUN_TEST(test_clip_keys_interleaved_with_packets);
+    RUN_TEST(test_clip_da1_still_queued_mid_transfer);
+    RUN_TEST(test_clip_oversized_packet_aborts_transfer);
+    RUN_TEST(test_clip_disabled_by_default);
+    RUN_TEST(test_clip_reset_abandons_transfer);
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
