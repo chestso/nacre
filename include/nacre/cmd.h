@@ -29,6 +29,7 @@ typedef enum
     TUI_CMD_LINE_SUBMIT,        /* Line submitted (contains line text) */
     TUI_CMD_TAB_COMPLETE,       /* Tab pressed (contains prefix and word position) */
     TUI_CMD_CLIPBOARD_COPY,     /* Copy text to system clipboard */
+    TUI_CMD_CLIPBOARD_READ,     /* Ask the terminal for clipboard data (OSC 5522) */
     TUI_CMD_CUSTOM_BASE = 1000, /* Base for application-defined commands */
 } TuiCmdType;
 
@@ -65,6 +66,13 @@ struct TuiCmd
             char *text; /* Owned, must be freed (binary-safe; not null-terminated reliance) */
             size_t len; /* Byte length of text */
         } clipboard;
+        struct
+        {
+            char *mimes;    /* Owned: space-separated MIME list */
+            char *password; /* Owned or NULL: one-time password */
+            char *name;     /* Owned or NULL: request name */
+            int primary;    /* Non-zero to request loc=primary */
+        } clip_read;
     } payload;
 };
 
@@ -100,6 +108,11 @@ TuiCmd *tui_cmd_tab_complete(char *prefix, int word_start);
  * either calls the configured TuiClipboardHandler (if set) or emits OSC 52
  * to the output. */
 TuiCmd *tui_cmd_clipboard_copy(const char *text, size_t len);
+
+/* Create an OSC 5522 clipboard read request. Copies all strings; NULL
+ * password/name stay NULL. */
+TuiCmd *tui_cmd_clipboard_read(const char *mimes, const char *password,
+                               const char *name, int primary);
 
 /* Free a command and its associated resources */
 void tui_cmd_free(TuiCmd *cmd);

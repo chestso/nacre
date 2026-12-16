@@ -80,7 +80,8 @@ static void plan_check(const TuiTermState *cur, const RuntimeFrame *frame,
     for (int i = 0; i < out->step_count; i++) {
         TuiTermStepKind k = out->steps[i].kind;
         if (k == TERM_ALT || k == TERM_MOUSE || k == TERM_KBD ||
-            k == TERM_PASTE || k == TERM_HIDE || k == TERM_PROBE_QUERY)
+            k == TERM_PASTE || k == TERM_CLIP_EVENTS || k == TERM_HIDE ||
+            k == TERM_PROBE_QUERY)
             assert(i < content);
         if (k == TERM_SHOW) {
             int place = find_step(out, TERM_PLACE_INLINE);
@@ -359,6 +360,56 @@ static void test_kbd_diff_inline(void)
     assert(plan.post.cur_kbd_enhancements ==
            (TUI_KBD_KITTY_ALL_KEYS | TUI_KBD_KITTY_TEXT));
     assert(plan.post.cur_bracketed_paste == 1);
+
+    dynamic_buffer_destroy(layer);
+}
+
+/* Clipboard paste events: the same mode-diff shape as bracketed paste,
+ * in both screen-buffer plans: the on step precedes content; a steady
+ * declaration emits nothing; turning it off plans the off step. */
+static void test_clip_events_diff(void)
+{
+    DynamicBuffer *layer = dynamic_buffer_create(64);
+    dynamic_buffer_append_str(layer, "x\r\n");
+
+    static const TuiRenderMode modes[] = { TUI_RENDER_INLINE,
+                                           TUI_RENDER_ALT_SCREEN };
+    for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+        TuiTermState cur = { 0 };
+        cur.cur_cursor_visible = 1;
+
+        RuntimeFrame f = { 0 };
+        f.view = view_basic(layer, modes[m], 1, 1, 1);
+        f.view.clipboard_events = 1;
+        f.content = dynamic_buffer_data(layer);
+        f.content_len = dynamic_buffer_len(layer);
+        f.term_width = 80;
+        f.term_height = 24;
+
+        TuiTermPlan plan;
+        plan_check(&cur, &f, &plan);
+        assert(steps_with_kind(&plan, TERM_CLIP_EVENTS) == 1);
+        int idx = find_step(&plan, TERM_CLIP_EVENTS);
+        assert(step_a(&plan, idx) == 1);
+        assert(idx < find_step(&plan, TERM_CONTENT));
+        assert(plan.post.cur_clipboard_events == 1);
+
+        /* Steady: no transition. */
+        TuiTermState on = cur;
+        on.cur_clipboard_events = 1;
+        plan_check(&on, &f, &plan);
+        assert(steps_with_kind(&plan, TERM_CLIP_EVENTS) == 0);
+        assert(plan.post.cur_clipboard_events == 1);
+
+        /* Turning it off plans the off step. */
+        f.view.clipboard_events = 0;
+        plan_check(&on, &f, &plan);
+        assert(steps_with_kind(&plan, TERM_CLIP_EVENTS) == 1);
+        idx = find_step(&plan, TERM_CLIP_EVENTS);
+        assert(step_a(&plan, idx) == 0);
+        assert(idx < find_step(&plan, TERM_CONTENT));
+        assert(plan.post.cur_clipboard_events == 0);
+    }
 
     dynamic_buffer_destroy(layer);
 }
@@ -771,6 +822,7 @@ static void test_post_is_total(void)
     cur.cur_mouse_mode = TUI_MOUSE_MODE_NONE;
     cur.cur_kbd_enhancements = TUI_KBD_NONE;
     cur.cur_bracketed_paste = 0;
+    cur.cur_clipboard_events = 0;
     cur.inline_partial_open = 0x51;
     cur.inline_partial_cols = 0x52;
 
@@ -871,6 +923,7 @@ int main(void)
     test_alt_swap_forces_visibility();
     test_inline_exits_alt();
     test_kbd_diff_inline();
+    test_clip_events_diff();
     test_inline_shrink_wipes_stale();
     test_inline_screen_clamp();
     test_inline_reflow_erase();
@@ -886,6 +939,6 @@ int main(void)
     test_post_is_total();
     test_plan_capacity();
     test_inline_empty_content();
-    printf("test_reconcile: all %d cases passed\n", 23);
+    printf("test_reconcile: all %d cases passed\n", 24);
     return 0;
 }

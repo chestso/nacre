@@ -265,6 +265,32 @@ Components emit `TUI_CMD_CLIPBOARD_COPY`. The runtime handles it two ways:
 - **App-supplied handler**: install `clipboard_handler` on `TuiRuntimeConfig`
   to override (e.g. shell out to `xclip` / `wl-copy` / `pbcopy`).
 
+### Clipboard read (OSC 5522)
+
+The read side asks the terminal for clipboard bytes through the same
+protocol kitty, Ghostty and portty speak, so the bytes cross SSH inside
+the terminal stream:
+
+- **Paste events**: declare `TuiView.clipboard_events = 1` (after the
+  capability probe reports `TuiTerminalProfile.clipboard_events`). The
+  runtime enables `CSI ? 5522 h`, turns the parser's reassembler on, and
+  disables the mode at teardown. The user's terminal paste key then sends
+  the type list plus a one-time password instead of pasting text.
+- **Request command**: `TUI_CMD_CLIPBOARD_READ` (constructed with
+  `tui_cmd_clipboard_read`) formats one read request with
+  `ansi_format_clipboard_read` and emits it as its own paint. The request
+  carries one MIME type list and the paste event's password (`pw`) with a
+  `name`; the terminal replies `OK` / `DATA` chunks / `DONE` (or an
+  `EPERM` / `ENOSYS` / `EBUSY` error).
+- **Message kinds**: one `TUI_MSG_CLIPBOARD` carries `TUI_CLIP_TYPES`
+  (the MIME list), `TUI_CLIP_DATA` (one type's bytes in `mime`/`data`) or
+  `TUI_CLIP_ERROR` (status text such as `EPERM`, `EIO`, `EFBIG`,
+  `ENODATA`).
+- **Cap**: `TuiRuntimeConfig.clipboard_max_bytes` bounds one transfer
+  (0 = 16 MiB). **The app owns the timeout**: nacre emits the request and
+  reassembles the reply; the caller decides when to give up and what the
+  type means.
+
 ## Software scrolling
 
 The viewport uses software scrolling (absolute cursor positioning + repaint)
@@ -608,8 +634,19 @@ its `?` — a key is `CSI <code>u`) and DECRQM answers such as
 parks them on a small ring only while a probe has claimed replies
 (`tui_input_parser_claim_reply`), so unsolicited string traffic (a terminal
 echoing OSC 52, image passthrough) is dropped rather than accumulated; the
-runtime's capability probe is the sole consumer — it decodes them into the
-`TuiTerminalProfile` (see below).
+runtime's capability probe decodes them into the `TuiTerminalProfile` (see
+below). The capture buffer holds 64 KiB, enough for one 5522 DATA chunk
+(4096 raw bytes is ~5.5 KiB of base64, and a terminal may chunk bigger).
+
+**Clipboard replies are messages once enabled.** When the parser has been
+given a clipboard assembler (`tui_input_parser_enable_clipboard`), an OSC
+`5522;` payload is never parked on the probe ring: it is reassembled by
+`clipboard_read.c`, and a completed transfer (a TYPES list, one DATA
+stream, or an ERROR status) becomes one `TUI_MSG_CLIPBOARD`. Without the
+assembler, `5522;` payloads follow the ordinary capture path above. The
+reassembler enforces a per-transfer cap (16 MiB by default), reports a
+truncated packet as an `EIO` error, and resets on `tui_input_parser_reset`
+without emitting a message.
 
 ## Terminal capability probe (`include/nacre/terminal_profile.h`)
 
@@ -637,6 +674,11 @@ pass gates an IMAGE unit on this profile (see stream.h); a gated batch
 with no probe outstanding resolves conservatively rather than deadlock,
 and one whose host armed no deadline is settled rather than held.
 
+The probe query asks six questions: the kitty graphics check, the keyboard
+flags query, the clipboard-events DECRQM (`CSI ? 5522 $ p`, whose
+`CSI ? 5522 ; Ps $ y` answer sets `clipboard_events` for Ps 1 or 2), DA1
+(sixel attribute 4), cell size (`CSI 16 t`) and XTVERSION.
+
 The decoder is deliberately grammar-only (`tui_term_profile_feed`),
 and the query bytes are a pure function (`tui_term_probe_query`), so
 both are unit-tested without a terminal or a pty.
@@ -651,6 +693,7 @@ include/nacre/          Public headers (installed)
 src/                   Library implementation
   components/          Component implementations
   base64.h/c           Internal (not installed) — used by OSC 52 clipboard
+  clipboard_read.h/c   Internal (not installed) — OSC 5522 reply reassembler
 tests/                 Unit tests + tmux e2e tests
   apps/                Mini-apps driven by tmux test scripts
   tmux/                Shell scripts + lib.sh helpers

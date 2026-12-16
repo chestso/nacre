@@ -129,6 +129,10 @@ static void plan_inline(const TuiTermState *cur, const RuntimeFrame *frame,
         plan_push(plan, TERM_PASTE, v->bracketed_paste ? 1 : 0, 0);
         post->cur_bracketed_paste = v->bracketed_paste;
     }
+    if (v->clipboard_events != cur->cur_clipboard_events) {
+        plan_push(plan, TERM_CLIP_EVENTS, v->clipboard_events ? 1 : 0, 0);
+        post->cur_clipboard_events = v->clipboard_events;
+    }
 
     int prev_lines = cur->inline_lines_rendered;
     int prev_cursor_row = cur->inline_cursor_row;
@@ -294,6 +298,10 @@ static void plan_alt(const TuiTermState *cur, const RuntimeFrame *frame,
     if (v->bracketed_paste != cur->cur_bracketed_paste) {
         plan_push(plan, TERM_PASTE, v->bracketed_paste ? 1 : 0, 0);
         post->cur_bracketed_paste = v->bracketed_paste;
+    }
+    if (v->clipboard_events != cur->cur_clipboard_events) {
+        plan_push(plan, TERM_CLIP_EVENTS, v->clipboard_events ? 1 : 0, 0);
+        post->cur_clipboard_events = v->clipboard_events;
     }
 
     plan_push(plan, TERM_CONTENT, 0, 0);

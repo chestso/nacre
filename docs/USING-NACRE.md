@@ -968,16 +968,16 @@ paint, captured from the demo (`\e` = ESC, one write):
 
 Decoded:
 
-| Bytes                                            | Who wrote it    | Why                                                                                                                                                         |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `\e_Gi=31,…\e\` `\e[?u` `\e[c` `\e[16t` `\e[>0q` | the runtime     | the probe query set (kitty graphics, kitty kbd, DA1, cell size, XTVERSION), emitted once, ahead of the frame — because `view` declared `probe_terminal = 1` |
-| `\r`                                             | the runtime     | row 0's column-0 anchor; content never opens its own row                                                                                                    |
-| ` pulse   60x12`                                 | **your `view`** | content                                                                                                                                                     |
-| `\e[K`                                           | **your `view`** | each row erases its own tail — see the warning below                                                                                                        |
-| `\r\n`                                           | **your `view`** | the row separator; the runtime counts rows by `\n`                                                                                                          |
-| `\r` `\e[3C`                                     | the runtime     | the declared cursor: CR, then forward to column 4                                                                                                           |
-| `\e[?25h`                                        | the runtime     | cursor visibility reconciled to the declaration                                                                                                             |
-| `\e[3A` (later frames)                           | the runtime     | up to the previous frame's first row: `inline_cursor_row`                                                                                                   |
+| Bytes                                                         | Who wrote it    | Why                                                                                                                                                                                  |
+| ------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `\e_Gi=31,…\e\` `\e[?u` `\e[?5522$p` `\e[c` `\e[16t` `\e[>0q` | the runtime     | the probe query set (kitty graphics, kitty kbd, clipboard-events DECRQM, DA1, cell size, XTVERSION), emitted once, ahead of the frame — because `view` declared `probe_terminal = 1` |
+| `\r`                                                          | the runtime     | row 0's column-0 anchor; content never opens its own row                                                                                                                             |
+| ` pulse   60x12`                                              | **your `view`** | content                                                                                                                                                                              |
+| `\e[K`                                                        | **your `view`** | each row erases its own tail — see the warning below                                                                                                                                 |
+| `\r\n`                                                        | **your `view`** | the row separator; the runtime counts rows by `\n`                                                                                                                                   |
+| `\r` `\e[3C`                                                  | the runtime     | the declared cursor: CR, then forward to column 4                                                                                                                                    |
+| `\e[?25h`                                                     | the runtime     | cursor visibility reconciled to the declaration                                                                                                                                      |
+| `\e[3A` (later frames)                                        | the runtime     | up to the previous frame's first row: `inline_cursor_row`                                                                                                                            |
 
 **The row-erase rule is the #1 first-app bug.** In the common case (no
 width change, the frame's top row still on screen) the inline plan does
@@ -1213,11 +1213,37 @@ it, so the runtime sends a query and waits for the reply:
 `resolved == 0`, so an ungated consumer degrades to text instead of
 mis-laying-out. Env-derived fields (`truecolor`, `iterm2_images`,
 `sixel`) are readable **before** the verdict; query-derived ones
-(`kitty_graphics`, `cell_w_px`, `kbd_protocol`, …) are not.
+(`kitty_graphics`, `cell_w_px`, `kbd_protocol`, `clipboard_events`, …)
+are not.
 
 Hosts that know the answer is not coming call
 `tui_runtime_probe_settle(rt)`; one that arms no deadline
 (`probe_timeout_ms = -1`) **must**, because nothing else will.
+
+### 3.8 Clipboard read (OSC 5522)
+
+On a terminal that speaks the protocol (kitty, Ghostty, portty), the
+terminal can hand you its clipboard instead of pasting text, and the
+bytes cross SSH inside the terminal stream:
+
+1. Declare `clipboard_events = 1` on the view once
+   `profile->resolved && profile->clipboard_events` holds. The runtime
+   enables `CSI ? 5522 h`, turns the parser's reassembler on, and
+   disables the mode at teardown.
+2. The user's terminal paste key arrives as one `TUI_MSG_CLIPBOARD`:
+   `kind == TUI_CLIP_TYPES`, `data` is the space-separated MIME list,
+   `pw` is the one-time password (and `primary` says `loc=primary`).
+3. Pick a type and return `tui_cmd_clipboard_read(mime, pw, "Paste
+   event", primary)` from `update`. The reply completes as a
+   `TUI_MSG_CLIPBOARD` with `kind == TUI_CLIP_DATA` (`mime` + `data` +
+   `len`), or `TUI_CLIP_ERROR` with `data` holding `EPERM`, `ENOSYS`,
+   `EBUSY`, `EFBIG`, `EIO` or `ENODATA`.
+
+`TuiRuntimeConfig.clipboard_max_bytes` bounds one transfer (0 = 16 MiB).
+nacre does not own a timeout: the app decides when a wait is over and
+what a MIME type means. Ctrl+V and `/paste`-style explicit reads are the
+app's call, not the runtime's. On Windows, ConPTY may not pass 5522; the
+probe then never sees an answer and the app never enables the mode.
 
 ---
 
@@ -1290,6 +1316,7 @@ The rest of `execute_cmd` is a small, closed vocabulary:
 | `TUI_CMD_NONE`                                 | nothing                                                               |
 | `TUI_CMD_BATCH`                                | recurse; a child that returns 0 aborts and frees the rest unrun       |
 | `TUI_CMD_CLIPBOARD_COPY`                       | `clipboard_handler` if installed, else OSC 52 as **its own paint**    |
+| `TUI_CMD_CLIPBOARD_READ`                       | OSC 5522 read request (enables parser capture; its own paint)         |
 | `TUI_CMD_CUSTOM_BASE+`                         | call the callback; its `TuiMsg` goes back through `update` (above)    |
 | `LINE_SUBMIT` / `TAB_COMPLETE` + `cmd_handler` | delegate — **the handler owns the cmd**, the runtime does not free it |
 | any other, no handler                          | falls through and is **silently freed**                               |

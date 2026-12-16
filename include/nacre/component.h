@@ -135,6 +135,7 @@ typedef struct TuiView
     TuiMouseMode mouse_mode;                  /* mouse tracking */
     TuiKeyboardEnhancements kbd_enhancements; /* keyboard protocol */
     int bracketed_paste;                      /* 1 = enable bracketed paste */
+    int clipboard_events;                     /* 1 = enable OSC 5522 paste events */
 
     /* Window title. NULL = leave alone. */
     const char *window_title;

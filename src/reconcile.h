@@ -68,6 +68,7 @@ typedef enum
     TERM_MOUSE,        /* a: target TuiMouseMode; undo the pushed one first */
     TERM_KBD,          /* a: target TuiKeyboardEnhancements (pop + push) */
     TERM_PASTE,        /* a: 1 = bracketed paste on, 0 = off */
+    TERM_CLIP_EVENTS,  /* a: 1 = clipboard paste events on, 0 = off */
     TERM_HIDE,         /* DECTCEM off — only when the frame ends hidden */
     TERM_SHOW,         /* DECTCEM on — only after the frame's placement */
     TERM_UP,           /* a: rows up */

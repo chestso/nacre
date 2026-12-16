@@ -132,6 +132,42 @@ TuiCmd *tui_cmd_clipboard_copy(const char *text, size_t len)
     return cmd;
 }
 
+static char *dup_opt(const char *s)
+{
+    if (!s)
+        return NULL;
+    size_t n = strlen(s);
+    char *p = (char *)malloc(n + 1);
+    if (!p)
+        return NULL;
+    memcpy(p, s, n + 1);
+    return p;
+}
+
+TuiCmd *tui_cmd_clipboard_read(const char *mimes, const char *password,
+                               const char *name, int primary)
+{
+    TuiCmd *cmd = (TuiCmd *)malloc(sizeof(TuiCmd));
+    if (!cmd)
+        return NULL;
+    memset(cmd, 0, sizeof(TuiCmd));
+    cmd->type = TUI_CMD_CLIPBOARD_READ;
+    cmd->payload.clip_read.primary = primary;
+    cmd->payload.clip_read.mimes = dup_opt(mimes);
+    cmd->payload.clip_read.password = dup_opt(password);
+    cmd->payload.clip_read.name = dup_opt(name);
+    if ((mimes && !cmd->payload.clip_read.mimes) ||
+        (password && !cmd->payload.clip_read.password) ||
+        (name && !cmd->payload.clip_read.name)) {
+        free(cmd->payload.clip_read.mimes);
+        free(cmd->payload.clip_read.password);
+        free(cmd->payload.clip_read.name);
+        free(cmd);
+        return NULL;
+    }
+    return cmd;
+}
+
 /* Free a command and its associated resources */
 void tui_cmd_free(TuiCmd *cmd)
 {
@@ -173,6 +209,12 @@ void tui_cmd_free(TuiCmd *cmd)
         if (cmd->payload.clipboard.text) {
             free(cmd->payload.clipboard.text);
         }
+        break;
+
+    case TUI_CMD_CLIPBOARD_READ:
+        free(cmd->payload.clip_read.mimes);
+        free(cmd->payload.clip_read.password);
+        free(cmd->payload.clip_read.name);
         break;
 
     case TUI_CMD_NONE:

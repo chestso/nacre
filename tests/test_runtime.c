@@ -3912,6 +3912,95 @@ static void test_probe_silent_loop_resolves_on_exit(void)
     assert(s_probe_kitty == 0 && s_probe_sixel == 0);
 }
 
+/* Clipboard paste events through the loop: the view declares them, the
+ * runtime enables the mode and parser capture, a pasted event arrives
+ * as one TUI_MSG_CLIPBOARD in update, and teardown disables the mode. */
+static int s_clip_msgs;
+static TuiClipboardKind s_clip_kind;
+static char s_clip_data[128];
+static char s_clip_pw[128];
+
+static TuiUpdateResult clip_loop_update(TuiModel *model, TuiMsg msg)
+{
+    (void)model;
+    if (msg.type == TUI_MSG_CLIPBOARD) {
+        s_clip_msgs++;
+        s_clip_kind = msg.data.clip.kind;
+        if (msg.data.clip.data)
+            snprintf(s_clip_data, sizeof(s_clip_data), "%s",
+                     msg.data.clip.data);
+        if (msg.data.clip.pw)
+            snprintf(s_clip_pw, sizeof(s_clip_pw), "%s", msg.data.clip.pw);
+    }
+    return tui_update_result_none();
+}
+
+static TuiView clip_loop_view(const TuiModel *model, DynamicBuffer *out)
+{
+    (void)model;
+    dynamic_buffer_append_str(out, "c\r\n");
+    TuiView v = tui_view_default(out);
+    v.clipboard_events = 1;
+    return v;
+}
+
+static TuiComponent clip_loop_component = {
+    .init = probe_loop_init,
+    .update = clip_loop_update,
+    .view = clip_loop_view,
+    .free = test_free,
+};
+
+static void test_clipboard_events_in_loop(void)
+{
+    int stdin_pipe[2];
+    assert(pipe(stdin_pipe) == 0);
+    int orig_stdin = dup(STDIN_FILENO);
+    dup2(stdin_pipe[0], STDIN_FILENO);
+
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    s_clip_msgs = 0;
+    s_clip_kind = 0;
+    s_clip_data[0] = '\0';
+    s_clip_pw[0] = '\0';
+
+    TuiRuntimeConfig cfg = { .raw_mode = 0, .output = out };
+    TuiRuntime *rt = tui_runtime_create(&clip_loop_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    const char *ev = "\033]5522;type=read:status=OK:pw="
+                     "b3RwLTAxMjM0NTY3ODlhYmNkZWY=\033\\"
+                     "\033]5522;type=read:status=DATA:mime=Lg==;"
+                     "aW1hZ2UvcG5nIHRleHQvcGxhaW4K\033\\"
+                     "\033]5522;type=read:status=DONE\033\\";
+    assert(write(stdin_pipe[1], ev, strlen(ev)) == (ssize_t)strlen(ev));
+    close(stdin_pipe[1]);
+
+    assert(tui_runtime_run(rt) == 0);
+    assert(s_clip_msgs == 1);
+    assert(s_clip_kind == TUI_CLIP_TYPES);
+    assert(strcmp(s_clip_data, "image/png text/plain") == 0);
+    assert(strcmp(s_clip_pw, "otp-0123456789abcdef") == 0);
+
+    fflush(out);
+    rewind(out);
+    char buf[16384];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, out);
+    buf[n] = '\0';
+    const char *en = strstr(buf, "\033[?5522h");
+    const char *dis = strstr(buf, "\033[?5522l");
+    assert(en != NULL);
+    assert(dis != NULL);
+    assert(en < dis);
+
+    dup2(orig_stdin, STDIN_FILENO);
+    close(orig_stdin);
+    close(stdin_pipe[0]);
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
 #endif /* _WIN32 */
 
 /* ======================================================================== */
@@ -4870,6 +4959,7 @@ int main(void)
     RUN_TEST(test_probe_resolves_in_loop);
     RUN_TEST(test_probe_clipboard_events_in_loop);
     RUN_TEST(test_probe_silent_loop_resolves_on_exit);
+    RUN_TEST(test_clipboard_events_in_loop);
 #endif
 
     printf("\n%d/%d tests passed.\n", tests_passed, tests_run);

@@ -392,6 +392,7 @@ NACRE_DEPRECATED void tui_runtime_exec(TuiRuntime *runtime, TuiCmd *cmd);
 | `TUI_MSG_PASTE_START` / `_PASTE` / `_PASTE_END`      | `paste` on `_PASTE`    | bracketed paste                    |
 | `TUI_MSG_STREAM_DELTA` / `_TEXT` / `_IMAGE` / `_END` | `stream`               | transcript streams (§11)           |
 | `TUI_MSG_TRANSCRIPT_SUBMIT` / `_CLEAR`               | `submit` / —           | transcript (§11)                   |
+| `TUI_MSG_CLIPBOARD`                                  | `clip`                 | OSC 5522 clipboard event (§7.5)    |
 | `TUI_MSG_CUSTOM_BASE` (1000)                         | `custom`               | app-defined                        |
 
 ### 4.2 Key events
@@ -442,7 +443,30 @@ TuiMsg tui_msg_mouse(TuiMouseButton button, TuiMouseAction action,
 TuiMsg tui_msg_paste_start(void);
 TuiMsg tui_msg_paste(char *text, size_t len);       /* takes ownership */
 TuiMsg tui_msg_paste_end(void);
+TuiMsg tui_msg_clipboard(const TuiClipboardMsg *m); /* takes ownership */
 TuiMsg tui_msg_custom(int type, void *data);        /* type >= 1000 */
+```
+
+`TUI_MSG_CLIPBOARD` carries one completed OSC 5522 transfer:
+
+```c
+typedef enum
+{
+    TUI_CLIP_TYPES = 1, /* data: space-separated MIME list */
+    TUI_CLIP_DATA,      /* mime + data: one type's bytes */
+    TUI_CLIP_ERROR,     /* data: status text (EPERM, EIO, EFBIG, ...) */
+} TuiClipboardKind;
+
+typedef struct
+{
+    TuiClipboardKind kind;
+    int primary; /* loc=primary was seen */
+    char *id;    /* owned or NULL */
+    char *pw;    /* owned or NULL: the paste event's one-time password */
+    char *mime;  /* owned; DATA only, else NULL */
+    char *data;  /* owned, NUL-terminated; `len` bytes */
+    size_t len;
+} TuiClipboardMsg;
 ```
 
 Use these to drive an app from tests or from embedding code:
@@ -474,7 +498,7 @@ case APP_REFRESHED:
 ### 4.5 Ownership
 
 - `tui_msg_free(msg)` frees the payloads nacre knows about (paste,
-  stream, submit). It is safe to call repeatedly.
+  stream, submit, clipboard). It is safe to call repeatedly.
 - It does **not** touch `data.custom`: whoever consumes a custom
   message frees its payload (or passes it on).
 - The runtime frees messages it drains from the mailbox. A message you
@@ -492,6 +516,7 @@ case APP_REFRESHED:
 | `TUI_CMD_QUIT`               | ends the loop at the next turn                      |
 | `TUI_CMD_BATCH`              | runs children in order; a child returning 0 aborts  |
 | `TUI_CMD_CLIPBOARD_COPY`     | `clipboard_handler` if installed, else OSC 52       |
+| `TUI_CMD_CLIPBOARD_READ`     | OSC 5522 read request (enables capture, emits)      |
 | `TUI_CMD_LINE_SUBMIT`        | delegated to `cmd_handler` (handler owns the cmd)   |
 | `TUI_CMD_TAB_COMPLETE`       | delegated to `cmd_handler` (handler owns the cmd)   |
 | `TUI_CMD_CUSTOM_BASE` (1000) | calls your callback; its message re-enters `update` |
@@ -513,6 +538,8 @@ TuiCmd *tui_cmd_custom(TuiCmdCallback cb, void *data,
 TuiCmd *tui_cmd_line_submit(char *line);            /* takes ownership */
 TuiCmd *tui_cmd_tab_complete(char *prefix, int word_start);
 TuiCmd *tui_cmd_clipboard_copy(const char *text, size_t len); /* copies */
+TuiCmd *tui_cmd_clipboard_read(const char *mimes, const char *password,
+                               const char *name, int primary); /* copies */
 void tui_cmd_free(TuiCmd *cmd);
 int tui_cmd_is_none(TuiCmd *cmd);
 ```
@@ -612,6 +639,7 @@ typedef struct TuiView
     TuiMouseMode mouse_mode;          /* NONE / CELL_MOTION / ALL_MOTION */
     TuiKeyboardEnhancements kbd_enhancements;
     int bracketed_paste;              /* 1 = enable */
+    int clipboard_events;             /* 1 = enable OSC 5522 paste events */
     const char *window_title;         /* NULL = leave alone */
     int probe_terminal;               /* 1 = ask the terminal's capabilities once */
     TuiCursor cursor;                 /* placement + visibility */
@@ -671,6 +699,7 @@ typedef struct TuiRuntimeConfig
     void *event_data;
     TuiClipboardHandler clipboard_handler;
     void *clipboard_handler_data;
+    size_t clipboard_max_bytes; /* cap on one 5522 transfer; 0 = 16 MiB */
 } TuiRuntimeConfig;
 ```
 
@@ -765,6 +794,29 @@ void (*clipboard_handler)(const char *text, size_t len, void *ud);
 If installed, `TUI_CMD_CLIPBOARD_COPY` calls this instead of emitting
 OSC 52, for terminals without OSC 52 (VTE-based ones especially). The
 text is borrowed (runtime-owned).
+
+### 7.5 Clipboard read (OSC 5522)
+
+The read side asks the terminal for the clipboard through the protocol
+kitty, Ghostty and portty speak (paste events + one-time-password reads):
+
+1. Wait for the capability probe, then declare `TuiView.clipboard_events = 1` when `profile->clipboard_events` is set. The runtime emits
+   `CSI ? 5522 h`, enables the parser's reassembler, and disables the
+   mode at teardown.
+2. The user's terminal paste key arrives as a `TUI_MSG_CLIPBOARD` with
+   `kind == TUI_CLIP_TYPES` — `data` is the space-separated MIME list and
+   `pw` the one-time password.
+3. Pick a type and return `tui_cmd_clipboard_read(mime, pw, "Paste
+   event", primary)` from `update`. The runtime emits one read request
+   (`ansi_format_clipboard_read`); the reply completes as a
+   `TUI_MSG_CLIPBOARD` with `kind == TUI_CLIP_DATA` (bytes in
+   `mime`/`data`) or `TUI_CLIP_ERROR` (`EPERM`, `EIO`, `EFBIG`,
+   `ENODATA`, ...). `TuiRuntimeConfig.clipboard_max_bytes` bounds one
+   transfer (0 = 16 MiB). **The app owns the timeout and what a type
+   means**; nacre only formats the request and reassembles the reply.
+
+Windows: ConPTY may not pass 5522; the probe then never sees an answer
+and the app never enables the mode.
 
 ---
 
@@ -1286,10 +1338,10 @@ if (p->truecolor)
     ...;   /* env-derived: readable BEFORE resolved */
 ```
 
-| Field group   | Fields                                                                                        | Provenance                      |
-| ------------- | --------------------------------------------------------------------------------------------- | ------------------------------- |
-| env-derived   | `iterm2_images`, `sixel`, `truecolor`                                                         | readable from probe start       |
-| query-derived | `kitty_graphics`, `kitty_placeholders`, `cell_w_px`, `cell_h_px`, `kbd_protocol`, `kbd_flags` | meaningful only when `resolved` |
+| Field group   | Fields                                                                                                            | Provenance                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| env-derived   | `iterm2_images`, `sixel`, `truecolor`                                                                             | readable from probe start       |
+| query-derived | `kitty_graphics`, `kitty_placeholders`, `cell_w_px`, `cell_h_px`, `kbd_protocol`, `kbd_flags`, `clipboard_events` | meaningful only when `resolved` |
 
 Probe control (embedding hosts):
 
@@ -1344,6 +1396,15 @@ void ansi_format_cursor_up(char *buf, size_t size, int n);
 size_t ansi_format_osc52(char *buf, size_t size, const char *text,
                          size_t text_len);
 void ansi_set_window_title(char *buf, size_t size, const char *title);
+
+/* OSC 5522 clipboard events and read requests */
+#define ANSI_ENABLE_CLIPBOARD_EVENTS  CSI "?5522h"
+#define ANSI_DISABLE_CLIPBOARD_EVENTS CSI "?5522l"
+#define ANSI_QUERY_CLIPBOARD_EVENTS   CSI "?5522$p"
+size_t ansi_format_clipboard_read(char *buf, size_t size, const char *mimes,
+                                  const char *password, const char *name,
+                                  int primary);
+#define ANSI_CLIPBOARD_READ_BUFSIZE(mimes_len, pw_len, name_len) ...
 ```
 
 Prefer `TuiColor`/`TuiStyle` (§8) over hand-built SGR whenever the text
@@ -1363,6 +1424,9 @@ int tui_input_parser_parse(TuiInputParser *p, const unsigned char *input,
 int tui_input_parser_pending_escape(const TuiInputParser *p);
 int tui_input_parser_flush_escape(TuiInputParser *p, TuiMsg *msg);
 /* Probe-reply capture (claim/release/next_reply) is the runtime's job. */
+void tui_input_parser_enable_clipboard(TuiInputParser *parser,
+                                       size_t max_bytes);
+/* Route OSC 5522 replies to the reassembler (0 = 16 MiB cap); idempotent. */
 ```
 
 ---

@@ -784,6 +784,15 @@ static void runtime_write(TuiRuntime *runtime, const char *s)
     runtime_emit_str(runtime, s);
 }
 
+/* Make sure the parser routes OSC 5522 replies to the clipboard
+ * reassembler (idempotent: the first call keeps its cap). */
+static void runtime_clip_capture(TuiRuntime *runtime)
+{
+    if (runtime->parser)
+        tui_input_parser_enable_clipboard(runtime->parser,
+                                          runtime->config.clipboard_max_bytes);
+}
+
 /* Execute a command */
 static int execute_cmd(TuiRuntime *runtime, TuiCmd *cmd)
 {
@@ -823,6 +832,32 @@ static int execute_cmd(TuiRuntime *runtime, TuiCmd *cmd)
             char *seq = (char *)malloc(needed);
             if (seq) {
                 size_t n = ansi_format_osc52(seq, needed, text, text_len);
+                if (n > 0) {
+                    runtime_paint_begin(runtime);
+                    runtime_emit(runtime, seq, n);
+                    runtime_paint_end(runtime);
+                }
+                free(seq);
+            }
+        }
+        break;
+    }
+
+    case TUI_CMD_CLIPBOARD_READ:
+    {
+        runtime_clip_capture(runtime);
+        const char *mimes = cmd->payload.clip_read.mimes;
+        const char *password = cmd->payload.clip_read.password;
+        const char *name = cmd->payload.clip_read.name;
+        if (mimes && *mimes) {
+            size_t needed = ANSI_CLIPBOARD_READ_BUFSIZE(
+                strlen(mimes), password ? strlen(password) : 0,
+                name ? strlen(name) : 0);
+            char *seq = (char *)malloc(needed);
+            if (seq) {
+                size_t n = ansi_format_clipboard_read(
+                    seq, needed, mimes, password, name,
+                    cmd->payload.clip_read.primary);
                 if (n > 0) {
                     runtime_paint_begin(runtime);
                     runtime_emit(runtime, seq, n);
@@ -1041,6 +1076,10 @@ void tui_runtime_stop(TuiRuntime *runtime)
             runtime_write(runtime, ANSI_DISABLE_BRACKETED_PASTE);
             runtime->term.cur_bracketed_paste = 0;
         }
+        if (runtime->term.cur_clipboard_events) {
+            runtime_write(runtime, ANSI_DISABLE_CLIPBOARD_EVENTS);
+            runtime->term.cur_clipboard_events = 0;
+        }
         runtime->term.inline_lines_rendered = 0;
         runtime->term.inline_cursor_row = 0;
         runtime->term.inline_partial_open = 0;
@@ -1059,6 +1098,10 @@ void tui_runtime_stop(TuiRuntime *runtime)
     if (runtime->term.cur_bracketed_paste) {
         runtime_write(runtime, ANSI_DISABLE_BRACKETED_PASTE);
         runtime->term.cur_bracketed_paste = 0;
+    }
+    if (runtime->term.cur_clipboard_events) {
+        runtime_write(runtime, ANSI_DISABLE_CLIPBOARD_EVENTS);
+        runtime->term.cur_clipboard_events = 0;
     }
     if (runtime->term.cur_mouse_mode != TUI_MOUSE_MODE_NONE) {
         runtime_write(runtime, ANSI_DISABLE_MOUSE);
@@ -1450,6 +1493,14 @@ static void runtime_execute_plan(TuiRuntime *runtime, const RuntimeFrame *frame,
                 runtime_emit_str(runtime, ANSI_DISABLE_BRACKETED_PASTE);
             if (s->a)
                 runtime_emit_str(runtime, ANSI_ENABLE_BRACKETED_PASTE);
+            break;
+        case TERM_CLIP_EVENTS:
+            if (runtime->term.cur_clipboard_events)
+                runtime_emit_str(runtime, ANSI_DISABLE_CLIPBOARD_EVENTS);
+            if (s->a) {
+                runtime_emit_str(runtime, ANSI_ENABLE_CLIPBOARD_EVENTS);
+                runtime_clip_capture(runtime);
+            }
             break;
         case TERM_HIDE:
             runtime_emit_str(runtime, ANSI_HIDE_CURSOR);

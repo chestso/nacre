@@ -207,6 +207,9 @@ typedef struct TuiRuntimeConfig
      * TUI_CMD_CLIPBOARD_COPY instead of emitting OSC 52. */
     TuiClipboardHandler clipboard_handler;
     void *clipboard_handler_data;
+
+    /* Cap on one OSC 5522 clipboard transfer, in bytes. 0 = 16 MiB. */
+    size_t clipboard_max_bytes;
 } TuiRuntimeConfig;
 
 /* Tracked terminal state — what the runtime believes the terminal has
@@ -230,6 +233,7 @@ typedef struct TuiTermState
     TuiMouseMode cur_mouse_mode;
     TuiKeyboardEnhancements cur_kbd_enhancements;
     int cur_bracketed_paste;
+    int cur_clipboard_events; /* 1 = OSC 5522 paste events are on */
     /* Cursor visibility as the terminal has it: 1 visible, 0 hidden, -1
      * not established (no frame yet, or a screen-buffer swap since the
      * last one). Edge-triggered like the modes above; see the

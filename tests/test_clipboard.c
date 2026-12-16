@@ -64,6 +64,32 @@ static void test_cmd_ctor_empty_text(void)
     tui_cmd_free(cmd);
 }
 
+static void test_cmd_clipboard_read_ctor(void)
+{
+    char mimes[32];
+    snprintf(mimes, sizeof(mimes), "image/png");
+    char pw[] = "otp";
+    char name[] = "Paste event";
+    TuiCmd *cmd = tui_cmd_clipboard_read(mimes, pw, name, 1);
+    assert(cmd != NULL);
+    assert(cmd->type == TUI_CMD_CLIPBOARD_READ);
+    assert(cmd->payload.clip_read.mimes != mimes);
+    assert(strcmp(cmd->payload.clip_read.mimes, "image/png") == 0);
+    assert(cmd->payload.clip_read.password != pw);
+    assert(strcmp(cmd->payload.clip_read.password, "otp") == 0);
+    assert(cmd->payload.clip_read.name != name);
+    assert(strcmp(cmd->payload.clip_read.name, "Paste event") == 0);
+    assert(cmd->payload.clip_read.primary == 1);
+    tui_cmd_free(cmd);
+
+    cmd = tui_cmd_clipboard_read("image/png", NULL, NULL, 0);
+    assert(cmd != NULL);
+    assert(cmd->payload.clip_read.password == NULL);
+    assert(cmd->payload.clip_read.name == NULL);
+    assert(cmd->payload.clip_read.primary == 0);
+    tui_cmd_free(cmd);
+}
+
 /* ---------- clipboard event message ---------- */
 
 static char *dup_str(const char *s)
@@ -365,12 +391,54 @@ static void test_runtime_default_emits_osc52(void)
     fclose(tmp);
 }
 
+static void test_runtime_clipboard_read_emits_request(void)
+{
+    FILE *tmp = tmpfile();
+    assert(tmp != NULL);
+    TuiRuntimeConfig cfg = { 0 };
+    cfg.raw_mode = 0;
+    cfg.output = tmp;
+    TuiRuntime *rt = tui_runtime_create(&stub_component, NULL, &cfg);
+    assert(rt != NULL);
+    TuiCmd *cmd = tui_cmd_clipboard_read("image/png", "otp-0123456789abcdef",
+                                         "Paste event", 0);
+    tui_runtime_exec(rt, cmd);
+    fflush(tmp);
+    rewind(tmp);
+    char buf[512];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, tmp);
+    buf[n] = '\0';
+    static const char want[] =
+        "\033]5522;type=read:pw=b3RwLTAxMjM0NTY3ODlhYmNkZWY=:name=UGFzdGUg"
+        "ZXZlbnQ=;aW1hZ2UvcG5n\033\\";
+    assert(strstr(buf, want) != NULL);
+    tui_runtime_free(rt);
+    fclose(tmp);
+
+    /* A formatter failure (password without a name) emits nothing. */
+    tmp = tmpfile();
+    assert(tmp != NULL);
+    cfg.output = tmp;
+    rt = tui_runtime_create(&stub_component, NULL, &cfg);
+    assert(rt != NULL);
+    cmd = tui_cmd_clipboard_read("image/png", "otp", NULL, 0);
+    tui_runtime_exec(rt, cmd);
+    fflush(tmp);
+    rewind(tmp);
+    n = fread(buf, 1, sizeof(buf) - 1, tmp);
+    buf[n] = '\0';
+    assert(n == 0);
+    tui_runtime_free(rt);
+    fclose(tmp);
+}
+
 int main(void)
 {
     printf("Running clipboard tests...\n");
 
     RUN_TEST(test_cmd_ctor_copies_text);
     RUN_TEST(test_cmd_ctor_empty_text);
+    RUN_TEST(test_cmd_clipboard_read_ctor);
     RUN_TEST(test_clipboard_msg_roundtrip);
     RUN_TEST(test_clipboard_msg_error_shape);
     RUN_TEST(test_clipboard_event_sequences);
@@ -383,6 +451,7 @@ int main(void)
     RUN_TEST(test_clipboard_read_bufsize);
     RUN_TEST(test_runtime_dispatches_to_handler);
     RUN_TEST(test_runtime_default_emits_osc52);
+    RUN_TEST(test_runtime_clipboard_read_emits_request);
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
