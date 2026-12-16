@@ -31,6 +31,7 @@ typedef enum
     TUI_MSG_STREAM_END,         /* Stream finished (stream_id) */
     TUI_MSG_TRANSCRIPT_SUBMIT,  /* User line submitted (finalizes LIVE blocks) */
     TUI_MSG_TRANSCRIPT_CLEAR,   /* New chat (resets the transcript) */
+    TUI_MSG_CLIPBOARD,          /* Terminal clipboard paste event / read reply */
     TUI_MSG_CUSTOM_BASE = 1000, /* Base for application-defined messages */
 } TuiMsgType;
 
@@ -205,6 +206,30 @@ typedef struct
     size_t len;
 } TuiSubmitMsg;
 
+/* Terminal clipboard event (OSC 5522; TUI_MSG_CLIPBOARD).
+ *
+ * A paste event (or an explicit read reply) completes as one message:
+ * a TYPES list, one DATA chunk stream, or an ERROR status. Strings are
+ * heap-allocated and owned by the message; tui_msg_free() frees them. */
+typedef enum
+{
+    TUI_CLIP_TYPES = 1,
+    TUI_CLIP_DATA,
+    TUI_CLIP_ERROR,
+} TuiClipboardKind;
+
+typedef struct
+{
+    TuiClipboardKind kind;
+    int primary; /* loc=primary was seen */
+    char *id;    /* owned or NULL */
+    char *pw;    /* owned or NULL: the paste event's one-time password */
+    char *mime;  /* owned; DATA only, else NULL */
+    char *data;  /* owned, NUL-terminated: DATA bytes | TYPES list (trailing
+                  * \n removed) | ERROR status text */
+    size_t len;  /* byte length of data, not counting the NUL */
+} TuiClipboardMsg;
+
 /* Main message structure (tagged union) */
 typedef struct
 {
@@ -215,9 +240,10 @@ typedef struct
         TuiMouseMsg mouse;
         TuiWindowSizeMsg size;
         TuiPasteMsg paste;
-        TuiStreamMsg stream; /* TUI_MSG_STREAM_DELTA / _TEXT / _IMAGE / _END */
-        TuiSubmitMsg submit; /* TUI_MSG_TRANSCRIPT_SUBMIT */
-        void *custom;        /* For application-defined message data */
+        TuiStreamMsg stream;  /* TUI_MSG_STREAM_DELTA / _TEXT / _IMAGE / _END */
+        TuiSubmitMsg submit;  /* TUI_MSG_TRANSCRIPT_SUBMIT */
+        TuiClipboardMsg clip; /* TUI_MSG_CLIPBOARD */
+        void *custom;         /* For application-defined message data */
     } data;
 } TuiMsg;
 
@@ -271,6 +297,10 @@ TuiMsg tui_msg_paste(char *text, size_t len);
 
 /* Create a paste-end message (no payload) */
 TuiMsg tui_msg_paste_end(void);
+
+/* Create a clipboard event message. Takes ownership of every string in
+ * `m` (id, pw, mime, data); tui_msg_free() frees them. */
+TuiMsg tui_msg_clipboard(const TuiClipboardMsg *m);
 
 /* Create a stream image message (whole image unit, copied). `text` is the
  * markdown-shaped image block text ("![alt](src)"), without trailing

@@ -1,6 +1,6 @@
 # tests/Makefile.am - Build and run nacre unit tests
 
-UNIT_TESTS = test_ansi test_statusline test_textinput test_textinput_overflow test_viewport test_runtime test_focus test_clipboard test_input_parser test_style test_list_popup test_stream test_terminal_profile test_unicode test_text test_reconcile
+UNIT_TESTS = test_ansi test_statusline test_textinput test_textinput_overflow test_viewport test_runtime test_focus test_clipboard test_clipboard_read test_input_parser test_style test_list_popup test_stream test_terminal_profile test_unicode test_text test_reconcile
 
 check_PROGRAMS = $(UNIT_TESTS)
 
@@ -42,6 +42,7 @@ test_viewport_SOURCES = test_viewport.c
 test_runtime_SOURCES = test_runtime.c
 test_focus_SOURCES = test_focus.c
 test_clipboard_SOURCES = test_clipboard.c
+test_clipboard_read_SOURCES = test_clipboard_read.c
 test_input_parser_SOURCES = test_input_parser.c
 test_style_SOURCES = test_style.c
 test_list_popup_SOURCES = test_list_popup.c

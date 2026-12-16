@@ -16,6 +16,8 @@ libnacre_a_SOURCES = \
     width_internal.h \
     base64.c \
     base64.h \
+    clipboard_read.c \
+    clipboard_read.h \
     style.c \
     text.c \
     fit.c \

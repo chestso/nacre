@@ -20,6 +20,7 @@
 #include <nacre/ansi_sequences.h>
 #include <nacre/cmd.h>
 #include <nacre/component.h>
+#include <nacre/msg.h>
 #include <nacre/runtime.h>
 
 /* Tests use tui_runtime_exec() to drive clipboard commands directly,
@@ -61,6 +62,66 @@ static void test_cmd_ctor_empty_text(void)
     assert(cmd->payload.clipboard.len == 0);
     assert(cmd->payload.clipboard.text == NULL);
     tui_cmd_free(cmd);
+}
+
+/* ---------- clipboard event message ---------- */
+
+static char *dup_str(const char *s)
+{
+    size_t n = strlen(s);
+    char *p = malloc(n + 1);
+    assert(p != NULL);
+    memcpy(p, s, n + 1);
+    return p;
+}
+
+static void test_clipboard_msg_roundtrip(void)
+{
+    TuiClipboardMsg clip = { 0 };
+    clip.kind = TUI_CLIP_DATA;
+    clip.primary = 1;
+    clip.id = dup_str("req-1");
+    clip.pw = dup_str("otp");
+    clip.mime = dup_str("text/plain");
+    clip.data = dup_str("hello");
+    clip.len = 5;
+
+    TuiMsg msg = tui_msg_clipboard(&clip);
+    assert(msg.type == TUI_MSG_CLIPBOARD);
+    assert(msg.data.clip.kind == TUI_CLIP_DATA);
+    assert(msg.data.clip.primary == 1);
+    assert(strcmp(msg.data.clip.id, "req-1") == 0);
+    assert(strcmp(msg.data.clip.pw, "otp") == 0);
+    assert(strcmp(msg.data.clip.mime, "text/plain") == 0);
+    assert(strcmp(msg.data.clip.data, "hello") == 0);
+    assert(msg.data.clip.len == 5);
+
+    tui_msg_free(&msg);
+    assert(msg.data.clip.id == NULL);
+    assert(msg.data.clip.pw == NULL);
+    assert(msg.data.clip.mime == NULL);
+    assert(msg.data.clip.data == NULL);
+    assert(msg.data.clip.len == 0);
+    tui_msg_free(&msg); /* safe twice */
+}
+
+static void test_clipboard_msg_error_shape(void)
+{
+    TuiClipboardMsg clip = { 0 };
+    clip.kind = TUI_CLIP_ERROR;
+    clip.data = dup_str("EPERM");
+    clip.len = 5;
+
+    TuiMsg msg = tui_msg_clipboard(&clip);
+    assert(msg.type == TUI_MSG_CLIPBOARD);
+    assert(msg.data.clip.kind == TUI_CLIP_ERROR);
+    assert(msg.data.clip.primary == 0);
+    assert(msg.data.clip.id == NULL);
+    assert(msg.data.clip.pw == NULL);
+    assert(msg.data.clip.mime == NULL);
+    assert(strcmp(msg.data.clip.data, "EPERM") == 0);
+    assert(msg.data.clip.len == 5);
+    tui_msg_free(&msg);
 }
 
 /* ---------- OSC 52 formatter ---------- */
@@ -310,6 +371,8 @@ int main(void)
 
     RUN_TEST(test_cmd_ctor_copies_text);
     RUN_TEST(test_cmd_ctor_empty_text);
+    RUN_TEST(test_clipboard_msg_roundtrip);
+    RUN_TEST(test_clipboard_msg_error_shape);
     RUN_TEST(test_clipboard_event_sequences);
     RUN_TEST(test_osc52_known_vector);
     RUN_TEST(test_osc52_buffer_too_small);

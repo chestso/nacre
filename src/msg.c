@@ -140,6 +140,18 @@ TuiMsg tui_msg_paste_end(void)
     return msg;
 }
 
+/* Create a clipboard event message (takes ownership of the strings) */
+TuiMsg tui_msg_clipboard(const TuiClipboardMsg *m)
+{
+    TuiMsg msg;
+    memset(&msg, 0, sizeof(msg));
+    if (!m)
+        return msg;
+    msg.type = TUI_MSG_CLIPBOARD;
+    msg.data.clip = *m;
+    return msg;
+}
+
 /* Free any heap data owned by a message */
 void tui_msg_free(TuiMsg *msg)
 {
@@ -159,6 +171,16 @@ void tui_msg_free(TuiMsg *msg)
         free(msg->data.submit.text);
         msg->data.submit.text = NULL;
         msg->data.submit.len = 0;
+    } else if (msg->type == TUI_MSG_CLIPBOARD) {
+        free(msg->data.clip.id);
+        free(msg->data.clip.pw);
+        free(msg->data.clip.mime);
+        free(msg->data.clip.data);
+        msg->data.clip.id = NULL;
+        msg->data.clip.pw = NULL;
+        msg->data.clip.mime = NULL;
+        msg->data.clip.data = NULL;
+        msg->data.clip.len = 0;
     }
 }
 
