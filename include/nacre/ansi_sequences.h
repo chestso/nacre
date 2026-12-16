@@ -34,11 +34,14 @@
 /* Kitty keyboard protocol: the push carries the FLAGS (see
  * ansi_format_kbd_push below — the set is a declaration, not a
  * constant), and the pop drops the entry it pushed. */
-#define ANSI_DISABLE_KITTY_KBD       CSI "<u"
-#define ANSI_ENABLE_BRACKETED_PASTE  CSI "?2004h"
-#define ANSI_DISABLE_BRACKETED_PASTE CSI "?2004l"
-#define ANSI_HIDE_CURSOR             CSI "?25l"
-#define ANSI_SHOW_CURSOR             CSI "?25h"
+#define ANSI_DISABLE_KITTY_KBD        CSI "<u"
+#define ANSI_ENABLE_BRACKETED_PASTE   CSI "?2004h"
+#define ANSI_DISABLE_BRACKETED_PASTE  CSI "?2004l"
+#define ANSI_ENABLE_CLIPBOARD_EVENTS  CSI "?5522h"
+#define ANSI_DISABLE_CLIPBOARD_EVENTS CSI "?5522l"
+#define ANSI_QUERY_CLIPBOARD_EVENTS   CSI "?5522$p"
+#define ANSI_HIDE_CURSOR              CSI "?25l"
+#define ANSI_SHOW_CURSOR              CSI "?25h"
 
 /* Final characters for control sequences */
 #define CUP_FINAL     "H" /* CUP (Cursor Position) */
@@ -312,5 +315,33 @@ size_t ansi_format_osc52(char *buf, size_t size, const char *text,
  * Includes ESC ] 52 ; c ; (7), base64 (4*((n+2)/3)), ESC \ (2), and a
  * trailing null. */
 #define ANSI_OSC52_BUFSIZE(text_len) (7 + 4 * (((text_len) + 2) / 3) + 2 + 1)
+
+/* Format an OSC 5522 clipboard read request:
+ *   ESC ] 5522 ; type=read[:loc=primary][:pw=<b64>][:name=<b64>] ; <b64 of mimes> ESC \
+ *
+ * Parameters:
+ *   buf:      Output buffer
+ *   size:     Size of output buffer (must be >=
+ *             ANSI_CLIPBOARD_READ_BUFSIZE(strlen(mimes), strlen(pw),
+ *             strlen(name)))
+ *   mimes:    Space-separated MIME list (non-empty)
+ *   password: One-time password, or NULL/empty for none
+ *   name:     Request name; required whenever password is non-empty
+ *   primary:  Non-zero to add :loc=primary
+ *
+ * Returns: number of bytes written to buf (excluding any null terminator,
+ *          which is appended for safety if there is room), or 0 on failure
+ *          (NULL buf, NULL or empty mimes, buffer too small, or a non-empty
+ *          password without a name). */
+size_t ansi_format_clipboard_read(char *buf, size_t size, const char *mimes,
+                                  const char *password, const char *name,
+                                  int primary);
+
+/* Required output buffer size for ansi_format_clipboard_read, given the raw
+ * lengths of the three strings. Includes the fixed metadata overhead, the
+ * base64 payloads, the terminator, and room for a trailing null. */
+#define ANSI_CLIPBOARD_READ_BUFSIZE(mimes_len, pw_len, name_len)   \
+    (48 + 4 * (((mimes_len) + 2) / 3) + 4 * (((pw_len) + 2) / 3) + \
+     4 * (((name_len) + 2) / 3))
 
 #endif /* NACRE_ANSI_SEQUENCES_H */

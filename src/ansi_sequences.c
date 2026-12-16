@@ -159,3 +159,78 @@ size_t ansi_format_osc52(char *buf, size_t size, const char *text,
 
     return total;
 }
+
+size_t ansi_format_clipboard_read(char *buf, size_t size, const char *mimes,
+                                  const char *password, const char *name,
+                                  int primary)
+{
+    if (!buf || !mimes || !*mimes)
+        return 0;
+    if (password && *password && (!name || !*name))
+        return 0;
+
+    const char *pw = password ? password : "";
+    const char *nm = name ? name : "";
+    size_t pw_len = strlen(pw);
+    size_t nm_len = strlen(nm);
+    size_t mimes_len = strlen(mimes);
+
+    size_t pw_b64 = NACRE_BASE64_ENCODED_LEN(pw_len);
+    size_t nm_b64 = NACRE_BASE64_ENCODED_LEN(nm_len);
+    size_t mimes_b64 = NACRE_BASE64_ENCODED_LEN(mimes_len);
+
+    static const char prefix[] = OSC "5522;type=read";
+    static const size_t prefix_len = sizeof(prefix) - 1;
+    static const char loc[] = ":loc=primary";
+    static const size_t loc_len = sizeof(loc) - 1;
+    static const char pw_tag[] = ":pw=";
+    static const size_t pw_tag_len = sizeof(pw_tag) - 1;
+    static const char name_tag[] = ":name=";
+    static const size_t name_tag_len = sizeof(name_tag) - 1;
+    static const char suffix[] = ST;
+    static const size_t suffix_len = sizeof(suffix) - 1;
+
+    size_t needed = prefix_len + (primary ? loc_len : 0) +
+                    (pw_len ? pw_tag_len + pw_b64 : 0) +
+                    (nm_len ? name_tag_len + nm_b64 : 0) + 1 + mimes_b64 +
+                    suffix_len;
+    if (size < needed)
+        return 0;
+
+    size_t o = 0;
+    memcpy(buf + o, prefix, prefix_len);
+    o += prefix_len;
+    if (primary) {
+        memcpy(buf + o, loc, loc_len);
+        o += loc_len;
+    }
+    if (pw_len) {
+        memcpy(buf + o, pw_tag, pw_tag_len);
+        o += pw_tag_len;
+        size_t written = nacre_base64_encode((const unsigned char *)pw,
+                                             pw_len, buf + o, size - o);
+        if (written != pw_b64)
+            return 0;
+        o += written;
+    }
+    if (nm_len) {
+        memcpy(buf + o, name_tag, name_tag_len);
+        o += name_tag_len;
+        size_t written = nacre_base64_encode((const unsigned char *)nm,
+                                             nm_len, buf + o, size - o);
+        if (written != nm_b64)
+            return 0;
+        o += written;
+    }
+    buf[o++] = ';';
+    size_t written = nacre_base64_encode((const unsigned char *)mimes,
+                                         mimes_len, buf + o, size - o);
+    if (written != mimes_b64)
+        return 0;
+    o += written;
+    memcpy(buf + o, suffix, suffix_len);
+    o += suffix_len;
+    if (size > o)
+        buf[o] = '\0';
+    return o;
+}

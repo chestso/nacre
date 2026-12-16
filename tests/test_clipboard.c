@@ -87,6 +87,107 @@ static void test_osc52_buffer_too_small(void)
     assert(n == 0); /* Refuses to write a partial sequence */
 }
 
+/* ---------- OSC 5522 clipboard read formatter ---------- */
+
+static void test_clipboard_event_sequences(void)
+{
+    assert(strcmp(ANSI_ENABLE_CLIPBOARD_EVENTS, "\033[?5522h") == 0);
+    assert(strcmp(ANSI_DISABLE_CLIPBOARD_EVENTS, "\033[?5522l") == 0);
+    assert(strcmp(ANSI_QUERY_CLIPBOARD_EVENTS, "\033[?5522$p") == 0);
+}
+
+static void test_clipboard_read_plain(void)
+{
+    char buf[ANSI_CLIPBOARD_READ_BUFSIZE(sizeof("image/png") - 1, 0, 0)];
+    size_t n = ansi_format_clipboard_read(buf, sizeof(buf), "image/png", NULL,
+                                          NULL, 0);
+    static const char want[] = "\033]5522;type=read;aW1hZ2UvcG5n\033\\";
+    assert(n == sizeof(want) - 1);
+    assert(memcmp(buf, want, n) == 0);
+}
+
+static void test_clipboard_read_pw_name(void)
+{
+    static const char mimes[] = "image/png";
+    static const char pw[] = "otp-0123456789abcdef";
+    static const char name[] = "Paste event";
+    char buf[ANSI_CLIPBOARD_READ_BUFSIZE(sizeof(mimes) - 1, sizeof(pw) - 1,
+                                         sizeof(name) - 1)];
+    size_t n = ansi_format_clipboard_read(buf, sizeof(buf), mimes, pw, name,
+                                          0);
+    static const char want[] =
+        "\033]5522;type=read:pw=b3RwLTAxMjM0NTY3ODlhYmNkZWY=:name=UGFzdGUg"
+        "ZXZlbnQ=;aW1hZ2UvcG5n\033\\";
+    assert(n == sizeof(want) - 1);
+    assert(memcmp(buf, want, n) == 0);
+}
+
+static void test_clipboard_read_primary(void)
+{
+    char buf[ANSI_CLIPBOARD_READ_BUFSIZE(sizeof("image/png") - 1, 0, 0)];
+    size_t n = ansi_format_clipboard_read(buf, sizeof(buf), "image/png", NULL,
+                                          NULL, 1);
+    static const char want[] =
+        "\033]5522;type=read:loc=primary;aW1hZ2UvcG5n\033\\";
+    assert(n == sizeof(want) - 1);
+    assert(memcmp(buf, want, n) == 0);
+}
+
+static void test_clipboard_read_refusals(void)
+{
+    char buf[64];
+    memset(buf, 'x', sizeof(buf));
+    assert(ansi_format_clipboard_read(NULL, sizeof(buf), "image/png", NULL,
+                                      NULL, 0) == 0);
+    assert(ansi_format_clipboard_read(buf, sizeof(buf), NULL, NULL, NULL,
+                                      0) == 0);
+    assert(ansi_format_clipboard_read(buf, sizeof(buf), "", NULL, NULL, 0) ==
+           0);
+    assert(ansi_format_clipboard_read(buf, sizeof(buf), "image/png",
+                                      "otp-0123456789abcdef", NULL, 0) == 0);
+    assert(ansi_format_clipboard_read(buf, sizeof(buf), "image/png",
+                                      "otp-0123456789abcdef", "", 0) == 0);
+
+    char tiny[8];
+    memset(tiny, 'x', sizeof(tiny));
+    assert(ansi_format_clipboard_read(tiny, 4, "image/png", NULL, NULL, 0) ==
+           0);
+    /* Nothing at all is written, inside or past the declared size. */
+    for (size_t i = 0; i < sizeof(tiny); i++)
+        assert(tiny[i] == 'x');
+}
+
+static void test_clipboard_read_bufsize(void)
+{
+    static const char *mimes[] = { "image/png", "image/png text/plain",
+                                   "text/uri-list",
+                                   "text/plain;charset=utf-8" };
+    static const char *pws[] = { "", "x", "otp-0123456789abcdef",
+                                 "a-longer-password-0123" };
+    static const char *names[] = { "", "Paste event", "a",
+                                   "a longer request name" };
+    for (size_t i = 0; i < sizeof(mimes) / sizeof(mimes[0]); i++) {
+        for (size_t j = 0; j < sizeof(pws) / sizeof(pws[0]); j++) {
+            for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+                const char *pw = pws[j][0] ? pws[j] : NULL;
+                const char *nm = names[k][0] ? names[k] : NULL;
+                if (pw && !nm)
+                    nm = "Paste event";
+                size_t cap = ANSI_CLIPBOARD_READ_BUFSIZE(
+                    strlen(mimes[i]), pw ? strlen(pw) : 0,
+                    nm ? strlen(nm) : 0);
+                char buf[256];
+                assert(cap <= sizeof(buf));
+                size_t n = ansi_format_clipboard_read(
+                    buf, cap, mimes[i], pw, nm, (int)((i + j) & 1));
+                assert(n > 0);
+                assert(cap >= n + 1);
+                assert(buf[n] == '\0');
+            }
+        }
+    }
+}
+
 /* ---------- runtime dispatch via clipboard handler ---------- */
 
 static int handler_calls;
@@ -209,8 +310,14 @@ int main(void)
 
     RUN_TEST(test_cmd_ctor_copies_text);
     RUN_TEST(test_cmd_ctor_empty_text);
+    RUN_TEST(test_clipboard_event_sequences);
     RUN_TEST(test_osc52_known_vector);
     RUN_TEST(test_osc52_buffer_too_small);
+    RUN_TEST(test_clipboard_read_plain);
+    RUN_TEST(test_clipboard_read_pw_name);
+    RUN_TEST(test_clipboard_read_primary);
+    RUN_TEST(test_clipboard_read_refusals);
+    RUN_TEST(test_clipboard_read_bufsize);
     RUN_TEST(test_runtime_dispatches_to_handler);
     RUN_TEST(test_runtime_default_emits_osc52);
 
