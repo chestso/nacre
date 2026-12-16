@@ -36,7 +36,7 @@
  *     before `resolved`. A consumer whose capability is env-visible
  *     needs no gate.
  *   - QUERY-DERIVED (kitty_graphics, kitty_placeholders, cell_w_px,
- *     cell_h_px, kbd_protocol, kbd_flags): meaningful only once
+ *     cell_h_px, kbd_protocol, kbd_flags, clipboard_events): meaningful only once
  *     `resolved` is set — before that the terminal has not answered,
  *     which is not the same as "no".
  *
@@ -108,6 +108,12 @@ typedef struct TuiTerminalProfile
      * here means "keep the legacy encodings". */
     int kbd_protocol;
     int kbd_flags; /* the flags the terminal reported as SET */
+
+    /* Clipboard paste events (OSC 5522): set when the DECRQM answer
+     * `CSI ? 5522 ; Ps $ y` reported Ps 1 (set) or 2 (reset). 0 for
+     * Ps 0, Ps 4, or no answer. Query-derived: meaningful only once
+     * `resolved`. */
+    int clipboard_events;
 } TuiTerminalProfile;
 
 /* The runtime's profile. Never NULL. `resolved` tells whether a probe
@@ -115,7 +121,8 @@ typedef struct TuiTerminalProfile
 const TuiTerminalProfile *tui_runtime_terminal_profile(struct TuiRuntime *rt);
 
 /* Probe query bytes (see step 2 above): kitty graphics query, kitty
- * keyboard flags, DA1, cell size, XTVERSION — in the order kitty
+ * keyboard flags, clipboard-events DECRQM, DA1, cell size, XTVERSION —
+ * in the order kitty
  * documents (support query first, then DA1, so a terminal without
  * graphics answers DA1 alone). Exposed for tests and for consumers
  * embedding the runtime elsewhere. `buf` must hold

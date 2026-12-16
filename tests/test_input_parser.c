@@ -498,6 +498,38 @@ static void test_kitty_flags_reply_is_claimed_not_typed(void)
     tui_input_parser_free(p);
 }
 
+/* The DECRQM answer is a capability reply too: `CSI ? 5522 ; Ps $ y`.
+ * Claimed, it is parked for the profile decoder; unclaimed, it is
+ * dropped — never typed as keys. */
+static void test_decrpm_reply_is_claimed_not_typed(void)
+{
+    TuiInputParser *p = tui_input_parser_create();
+    assert(p != NULL);
+    tui_input_parser_claim_reply(p);
+
+    const char *reply = "\033[?5522;2$y";
+    TuiMsg msgs[4];
+    int n = tui_input_parser_parse(p, (const unsigned char *)reply,
+                                   strlen(reply), msgs, 4);
+    assert(n == 0);
+
+    char *payload = NULL;
+    size_t len = 0;
+    assert(tui_input_parser_next_reply(p, &payload, &len) == 1);
+    assert(payload != NULL);
+    assert(strcmp(payload, "[?5522;2$y") == 0);
+    free(payload);
+
+    tui_input_parser_release_reply(p);
+    n = tui_input_parser_parse(p, (const unsigned char *)reply, strlen(reply),
+                               msgs, 4);
+    assert(n == 0);
+    payload = NULL;
+    assert(tui_input_parser_next_reply(p, &payload, &len) == 0);
+
+    tui_input_parser_free(p);
+}
+
 /* Regression: standard CSI sequences with ';' separator still parse after
  * the param-array refactor. */
 static void test_csi_ctrl_up_still_works(void)
@@ -991,6 +1023,7 @@ int main(void)
     RUN_TEST(test_kitty_alt_ctrl_c_is_a_key);
     RUN_TEST(test_kitty_other_ctrl_keys_are_keys);
     RUN_TEST(test_kitty_flags_reply_is_claimed_not_typed);
+    RUN_TEST(test_decrpm_reply_is_claimed_not_typed);
     RUN_TEST(test_csi_ctrl_up_still_works);
     RUN_TEST(test_lone_esc_parks_then_flushes_as_escape);
     RUN_TEST(test_esc_then_byte_leaves_nothing_pending);

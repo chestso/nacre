@@ -57,9 +57,45 @@ static void test_query_bytes(void)
     const char *kbd = strstr(buf, "\033[?u");
     assert(kbd != NULL);
     assert(kbd < strstr(buf, "\033[c"));
+    /* The clipboard-events DECRQM sits between the keyboard flags query
+     * and DA1. */
+    const char *clip = strstr(buf, "\033[?5522$p");
+    assert(clip != NULL);
+    assert(kbd < clip);
+    assert(clip < strstr(buf, "\033[c"));
     /* And the whole query still fits: a query that outgrew its buffer
      * would be silently truncated at the tail (the XTVERSION). */
     assert(n < TUI_TERM_PROBE_QUERY_MAX);
+}
+
+/* The DECRQM answer: `CSI ? 5522 ; Ps $ y`. Ps 1 (set) and 2 (reset)
+ * mean paste events are supported; 0 and 4 mean not. */
+static void test_clipboard_events_reply(void)
+{
+    TuiTerminalProfile p;
+
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?5522;1$y", 10) == 1);
+    assert(p.clipboard_events == 1);
+
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?5522;2$y", 10) == 1);
+    assert(p.clipboard_events == 1);
+
+    /* Ps 0 and 4 answer "not supported", and the DECRPM decode runs
+     * before DA1: the 4 in `;4` must not become the sixel attribute. */
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?5522;0$y", 10) == 1);
+    assert(p.clipboard_events == 0 && p.sixel == 0);
+
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?5522;4$y", 10) == 1);
+    assert(p.clipboard_events == 0 && p.sixel == 0);
+
+    /* A payload without `$y` is not a DECRPM answer. */
+    memset(&p, 0, sizeof(p));
+    (void)tui_term_profile_feed(&p, "[?5522;2", 8);
+    assert(p.clipboard_events == 0);
 }
 
 /* The keyboard flags answer: `CSI ? <flags> u`. Support is the PRESENCE
@@ -570,6 +606,7 @@ int main(void)
 
     RUN_TEST(test_query_bytes);
     RUN_TEST(test_kbd_flags_reply);
+    RUN_TEST(test_clipboard_events_reply);
     RUN_TEST(test_kbd_flags_and_da1_do_not_collide);
     RUN_TEST(test_da1_sixel_attr);
     RUN_TEST(test_kitty_ack);

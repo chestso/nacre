@@ -380,12 +380,15 @@ static TuiMsg parse_csi_sequence(TuiInputParser *parser,
      * (DA1, XTVERSION-class capability) and `t` (cell/character size)
      * are capability replies: not key input, and neither is the kitty
      * keyboard flags answer (`CSI ? <flags> u` — told apart from a key
-     * event by its `?`; a key is `CSI <code> u`). When a probe has
-     * claimed replies, park the raw sequence (introducer + final, no
-     * ESC) for the decoder — including any unrecognized `c`/`t` reply,
-     * so the profile is built from what the terminal actually said. */
-    int is_reply =
-        (final == 'c' || final == 't' || (final == 'u' && seq[0] == '?'));
+     * event by its `?`; a key is `CSI <code> u`) nor the DECRQM answer
+     * (`CSI ? 5522 ; Ps $ y`, final `y` with `$` before it and a
+     * leading `?`). When a probe has claimed replies, park the raw
+     * sequence (introducer + final, no ESC) for the decoder — including
+     * any unrecognized `c`/`t` reply, so the profile is built from what
+     * the terminal actually said. */
+    int is_reply = (final == 'c' || final == 't' ||
+                    (final == 'u' && seq[0] == '?') ||
+                    (final == 'y' && seq[0] == '?'));
     if (is_reply) {
         if (parser && parser->reply_claimed) {
             char payload[64];

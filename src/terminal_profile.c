@@ -35,6 +35,7 @@
  *
  *   ESC _ Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \   kitty, 1x1 RGB query
  *   ESC [ ? u                                      kitty keyboard flags
+ *   ESC [ ? 5522 $ p                               DECRQM clipboard events
  *   ESC [ c                                        DA1 (sixel = attr 4)
  *   ESC [ 16 t                                     cell size in pixels
  *   ESC [ > 0 q                                    XTVERSION
@@ -50,6 +51,7 @@ size_t tui_term_probe_query(char *buf, size_t cap)
 {
     static const char query[] = "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
                                 "\033[?u"
+                                "\033[?5522$p"
                                 "\033[c"
                                 "\033[16t"
                                 "\033[>0q";
@@ -333,6 +335,25 @@ static int decode_kbd_flags(TuiTerminalProfile *p, const char *s, size_t len)
     return 1;
 }
 
+/* DECRQM answer for clipboard paste events: "[?5522;<Ps>$y" (the
+ * answer to `CSI ? 5522 $ p`). Ps 1 (set) and 2 (reset) mean the
+ * terminal supports the mode; 0 and 4 mean it does not. Any
+ * well-formed answer is recognised even when the terminal says no.
+ * Checked before DA1: DA1's scan accepts every "[?" payload and would
+ * read a ";4" as its sixel attribute. */
+static int decode_decrpm_5522(TuiTerminalProfile *p, const char *s, size_t len)
+{
+    if (!match(s, len, "[?5522;"))
+        return 0;
+    size_t i = 7;
+    int ok = 0;
+    int ps = scan_dec(s, len, &i, &ok);
+    if (!ok || i + 2 != len || s[i] != '$' || s[i + 1] != 'y')
+        return 0;
+    p->clipboard_events = (ps == 1 || ps == 2);
+    return 1;
+}
+
 /* kitty graphics query ack: "Gi=31;OK". Any payload after our id counts
  * as support — an error reply still proves the APC was parsed by a
  * terminal that knows the protocol. Another client's id is ignored. */
@@ -384,9 +405,12 @@ int tui_term_profile_feed(TuiTerminalProfile *p, const char *payload,
     /* CSI replies carry their "[params final" shape; the string
      * sequences carry a payload prefix. */
     if (payload[0] == '[') {
-        /* The keyboard flags answer is checked before DA1: both open
-         * with "[?", and DA1's scan would otherwise claim it. */
+        /* The keyboard flags and DECRPM answers are checked before
+         * DA1: they all open with "[?", and DA1's scan would otherwise
+         * claim them. */
         if (decode_kbd_flags(p, payload, len))
+            return 1;
+        if (decode_decrpm_5522(p, payload, len))
             return 1;
         if (decode_da1(p, payload, len))
             return 1;
@@ -400,7 +424,7 @@ int tui_term_profile_feed(TuiTerminalProfile *p, const char *payload,
         return 1;
 
     /* Unknown payloads (OSC 52 echoes, private queries, other clients'
-     * traffic) are ignored: the probe asks four questions and reads
+     * traffic) are ignored: the probe asks its own questions and reads
      * only their answers. */
     return 0;
 }

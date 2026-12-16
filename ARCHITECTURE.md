@@ -601,9 +601,10 @@ alt+ctrl+c is a key). The same rule is why a paste is text, not keystrokes.
 
 **Capability replies are not keys.** OSC, DCS, APC and PM/SOS strings on
 stdin are captured (payload only, introducer and terminator stripped) and
-never dispatched to components. `CSI ?...c` (DA1), `CSI ...t` replies and
+never dispatched to components. `CSI ?...c` (DA1), `CSI ...t` replies,
 the keyboard flags answer `CSI ?<flags>u` (told apart from a key event by
-its `?` — a key is `CSI <code>u`) are captured the same way. The parser
+its `?` — a key is `CSI <code>u`) and DECRQM answers such as
+`CSI ?5522;<Ps>$y` are captured the same way. The parser
 parks them on a small ring only while a probe has claimed replies
 (`tui_input_parser_claim_reply`), so unsolicited string traffic (a terminal
 echoing OSC 52, image passthrough) is dropped rather than accumulated; the
@@ -613,8 +614,9 @@ runtime's capability probe is the sole consumer — it decodes them into the
 ## Terminal capability probe (`include/nacre/terminal_profile.h`)
 
 Declaring `TuiView.probe_terminal = 1` asks the runtime to probe the
-terminal once: kitty graphics query + `CSI ? u` (keyboard flags) + DA1 +
-`CSI 16 t` + XTVERSION, emitted ahead of that frame's content. Replies are
+terminal once: kitty graphics query + `CSI ? u` (keyboard flags) +
+clipboard-events DECRQM (`CSI ? 5522 $ p`) + DA1 + `CSI 16 t` + XTVERSION,
+emitted ahead of that frame's content. Replies are
 decoded as they arrive; `TUI_MSG_TERM_REPLY` is not posted to the component
 (the runtime consumes it). `TuiRuntimeConfig::on_term_reply` fires exactly
 once: on the probe's deadline or on loop exit, so a

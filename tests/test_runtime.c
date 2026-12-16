@@ -3791,6 +3791,7 @@ static void test_inline_width_change_erases_reflowed_frame(void)
 static int s_probe_reply_calls;
 static int s_probe_sixel;
 static int s_probe_kitty;
+static int s_probe_clipboard;
 
 static TuiInitResult probe_loop_init(void *config)
 {
@@ -3830,6 +3831,7 @@ static void probe_loop_on_reply(const TuiTerminalProfile *p, void *data)
     s_probe_reply_calls++;
     s_probe_sixel = p->sixel;
     s_probe_kitty = p->kitty_graphics;
+    s_probe_clipboard = p->clipboard_events;
 }
 
 /* Run the real loop with `reply` sitting in a stdin pipe; EOF (closing
@@ -3848,6 +3850,7 @@ static long long probe_loop_run(const char *reply)
     s_probe_reply_calls = 0;
     s_probe_sixel = 0;
     s_probe_kitty = 0;
+    s_probe_clipboard = 0;
 
     TuiRuntimeConfig cfg = {
         .raw_mode = 0,
@@ -3889,6 +3892,15 @@ static void test_probe_resolves_in_loop(void)
     assert(s_probe_reply_calls == 1);
     assert(s_probe_kitty == 1);
     assert(s_probe_sixel == 1);
+}
+
+/* The clipboard-events DECRQM answer reaches the profile through the
+ * parser, alongside the other answers in the same stream. */
+static void test_probe_clipboard_events_in_loop(void)
+{
+    probe_loop_run("\033_Gi=31;OK\033\\\033[?5522;2$y\033[?1;2;4c");
+    assert(s_probe_reply_calls == 1);
+    assert(s_probe_clipboard == 1);
 }
 
 /* Silence resolves conservatively at EOF — must not hang, and the
@@ -4856,6 +4868,7 @@ int main(void)
     RUN_TEST(test_inline_resize_triggers_repaint);
     RUN_TEST(test_inline_width_change_erases_reflowed_frame);
     RUN_TEST(test_probe_resolves_in_loop);
+    RUN_TEST(test_probe_clipboard_events_in_loop);
     RUN_TEST(test_probe_silent_loop_resolves_on_exit);
 #endif
 
