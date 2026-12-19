@@ -65,6 +65,10 @@ static void emit_text_rows(TuiRowSink *sink, const char *mark,
 /* Optional per-test row probe for render_block. */
 static void (*g_row_probe)(TuiRowSink *) = NULL;
 
+/* Optional per-test override for render_live (full-width row cases). */
+static void (*g_live_probe)(const TuiBlock *, const char *, size_t, int, int,
+                            TuiRowSink *, void *) = NULL;
+
 /* IMAGE tier hooks (per-test globals, same pattern as g_row_probe).
  * Installed unconditionally; NULL hooks disable the image path
  * (measure returns 0 -> render_block). */
@@ -205,6 +209,10 @@ static void test_render_live(const TuiBlock *blk, const char *text, size_t len,
                              int width, int rows_cap, TuiRowSink *sink,
                              void *ud)
 {
+    if (g_live_probe) {
+        g_live_probe(blk, text, len, width, rows_cap, sink, ud);
+        return;
+    }
     (void)blk;
     (void)width;
     (void)rows_cap;
@@ -896,6 +904,78 @@ static void test_tall_table_windows_to_tail(void)
     assert(strstr(out, "R|| r00 |\r\n") != NULL);
     assert(strstr(out, "R|| r29 |\r\n") != NULL);
 
+    h_free(h);
+}
+
+/* A full-width app-rendered live row records exactly ONE row. Wrap is
+ * deferred: tui_row_text must not close a row that fills exactly to the
+ * width, or tui_row_end closes it a second time and the live region
+ * grows a phantom empty row after every full-width line (the streaming
+ * wide-table artifact). An intentional empty row still records. */
+static int g_fw_cols, g_fw_empty, g_fw_dim;
+static void fullwidth_live_probe(const TuiBlock *blk, const char *text,
+                                 size_t len, int width, int rows_cap,
+                                 TuiRowSink *sink, void *ud)
+{
+    (void)blk;
+    (void)text;
+    (void)len;
+    (void)rows_cap;
+    (void)ud;
+    (void)width;
+    static const TuiAttr dim = { .dim = 1 };
+    if (g_fw_dim)
+        tui_row_attr(sink, dim);
+    for (int i = 0; i < g_fw_cols; i++)
+        tui_row_text(sink, "x", 1);
+    if (g_fw_dim)
+        tui_row_attr_reset(sink);
+    tui_row_end(sink);
+    for (int i = 0; i < g_fw_empty; i++)
+        tui_row_end(sink); /* intentional empty rows */
+}
+
+static void test_full_width_live_row_has_no_phantom(void)
+{
+    TuiStreamSpec streams[1] = { { "content", NULL } };
+    int in_table = 0;
+    const TuiClassifier cls = {
+        .state = &in_table,
+        .classify = table_classify,
+        .reset = NULL,
+    };
+    const TuiClassifier *classifiers[1] = { &cls };
+    H *h = h_new(streams, classifiers, 1);
+    assert(h);
+    g_live_probe = fullwidth_live_probe;
+
+    /* open a live TABLE block so render_live runs */
+    h_send(h, tui_msg_stream_delta(0, "| h |\n| - |\n", 12));
+    h_flush(h);
+
+    /* one row of exactly `width` (60) columns: one row, no phantom */
+    g_fw_cols = 60;
+    g_fw_empty = 0;
+    g_fw_dim = 0;
+    assert(tui_transcript_live_rows(h->t, 60, 10) == 1);
+
+    /* an intentional empty row after it still records (2, not 3) */
+    g_fw_empty = 1;
+    assert(tui_transcript_live_rows(h->t, 60, 10) == 2);
+
+    /* a dim base (reasoning-style): still one row, reset inside it */
+    g_fw_empty = 0;
+    g_fw_dim = 1;
+    assert(tui_transcript_live_rows(h->t, 60, 10) == 1);
+    const char *view = h_view(h);
+    assert(strstr(view, "\x1b[0;2m") != NULL);
+
+    /* one column past the width genuinely wraps to two rows */
+    g_fw_dim = 0;
+    g_fw_cols = 61;
+    assert(tui_transcript_live_rows(h->t, 60, 10) == 2);
+
+    g_live_probe = NULL;
     h_free(h);
 }
 
@@ -3062,6 +3142,7 @@ int main(void)
     RUN_TEST(test_container_open_finalizes_live_block);
     RUN_TEST(test_reclassify_splits_live_block);
     RUN_TEST(test_tall_table_windows_to_tail);
+    RUN_TEST(test_full_width_live_row_has_no_phantom);
     RUN_TEST(test_multi_stream_global_order);
     RUN_TEST(test_block_stream_id);
     RUN_TEST(test_live_attr_styles_provisional_rows);

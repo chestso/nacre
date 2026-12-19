@@ -875,8 +875,6 @@ void tui_row_text(TuiRowSink *s, const char *utf8, size_t len)
                     dynamic_buffer_append(s->buf, " ", 1);
             }
             s->col += stop;
-            if (wrap && s->col >= w)
-                sink_row_break(s);
             i++;
             continue;
         }
@@ -892,14 +890,18 @@ void tui_row_text(TuiRowSink *s, const char *utf8, size_t len)
         int gw = tui_next_cluster(utf8 + i, len - i, &cl);
         if (cl == 0)
             break;
+        /* Explicit wrap, never soft-wrap — but DEFERRED: a row that
+         * fills exactly to the width stays open until tui_row_end (or
+         * the next glyph that overflows) closes it. Breaking eagerly at
+         * col == width would emit the row here AND again at row_end,
+         * inflating the live region with a phantom empty row after every
+         * full-width line. Only overflow opens a new row mid-text. */
         if (wrap && s->col + gw > w)
-            sink_row_break(s); /* explicit wrap, never soft-wrap */
+            sink_row_break(s);
         sink_note_row_start(s);
         if (s->buf)
             dynamic_buffer_append(s->buf, utf8 + i, cl);
         s->col += gw;
-        if (wrap && s->col >= w)
-            sink_row_break(s);
         i += cl;
     }
 }
@@ -964,17 +966,10 @@ void tui_row_attr_reset(TuiRowSink *s)
     static const char reset[] = "\x1b[0m";
     if (!s || !s->buf || s->dest == SINK_COUNT)
         return;
-    if (!s->open && s->dest == SINK_FRAME && s->rstart && s->rcap > 0 &&
-        s->nrows > 0) {
-        /* D9: a reset after the row closed (tui_row_text broke at an
-         * exact multiple of the width) terminates the row just
-         * rendered. Extend that row's recorded end — the reset adds no
-         * row and cannot inflate tui_transcript_live_rows. */
-        int idx = (s->nrows - 1) % s->rcap;
-        s->rend[idx] = s->buf->len + sizeof(reset) - 1;
-    } else {
-        sink_note_row_start(s);
-    }
+    /* The reset rides the open row. Wrap is deferred (see tui_row_text),
+     * so a full-width row is still open here and the reset lands inside
+     * it — no closed-row special case is needed. */
+    sink_note_row_start(s);
     dynamic_buffer_append(s->buf, reset, sizeof(reset) - 1);
 }
 
@@ -982,7 +977,6 @@ void tui_row_pad_to(TuiRowSink *s, int display_col)
 {
     if (!s)
         return;
-    int wrap = s->dest != SINK_COMMIT;
     int w = s->width > 1 ? s->width : 1;
     if (display_col > w)
         display_col = w;
@@ -995,8 +989,6 @@ void tui_row_pad_to(TuiRowSink *s, int display_col)
             dynamic_buffer_append(s->buf, " ", 1);
     }
     s->col += pad;
-    if (wrap && s->col >= w)
-        sink_row_break(s);
 }
 
 void tui_row_end(TuiRowSink *s)
