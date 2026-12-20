@@ -63,6 +63,12 @@ static void test_query_bytes(void)
     assert(clip != NULL);
     assert(kbd < clip);
     assert(clip < strstr(buf, "\033[c"));
+    /* The synchronized-output DECRQM rides the same rule, after the
+     * clipboard one and before DA1. */
+    const char *sync = strstr(buf, "\033[?2026$p");
+    assert(sync != NULL);
+    assert(clip < sync);
+    assert(sync < strstr(buf, "\033[c"));
     /* And the whole query still fits: a query that outgrew its buffer
      * would be silently truncated at the tail (the XTVERSION). */
     assert(n < TUI_TERM_PROBE_QUERY_MAX);
@@ -96,6 +102,56 @@ static void test_clipboard_events_reply(void)
     memset(&p, 0, sizeof(p));
     (void)tui_term_profile_feed(&p, "[?5522;2", 8);
     assert(p.clipboard_events == 0);
+}
+
+/* The DECRQM answer for synchronized output: `CSI ? 2026 ; Ps $ y`,
+ * decoded by the same helper as the clipboard one, so the two do not
+ * disturb each other or DA1. */
+static void test_sync_output_reply(void)
+{
+    TuiTerminalProfile p;
+
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?2026;1$y", 10) == 1);
+    assert(p.sync_output == 1 && p.clipboard_events == 0);
+
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?2026;2$y", 10) == 1);
+    assert(p.sync_output == 1);
+
+    /* Not supported; the `;4` is not DA1's sixel attribute. */
+    memset(&p, 0, sizeof(p));
+    assert(tui_term_profile_feed(&p, "[?2026;0$y", 10) == 1);
+    assert(p.sync_output == 0 && p.sixel == 0);
+    assert(tui_term_profile_feed(&p, "[?2026;4$y", 10) == 1);
+    assert(p.sync_output == 0 && p.sixel == 0);
+
+    /* Malformed: no `$y`. */
+    memset(&p, 0, sizeof(p));
+    (void)tui_term_profile_feed(&p, "[?2026;2", 8);
+    assert(p.sync_output == 0);
+
+    /* Both answers and DA1 in the order the query asks for them. */
+    memset(&p, 0, sizeof(p));
+    feed(&p, "[?5522;2$y");
+    feed(&p, "[?2026;1$y");
+    feed(&p, "[?1;2;4c");
+    assert(p.clipboard_events == 1 && p.sync_output == 1 && p.sixel == 1);
+}
+
+/* The environment hint for the frames that leave before the answer. */
+static void test_sync_output_detect(void)
+{
+    assert(tui_sync_output_detect("xterm-kitty", NULL) == 1);
+    assert(tui_sync_output_detect("portty-vty-256color", NULL) == 1);
+    assert(tui_sync_output_detect("foot", NULL) == 1);
+    assert(tui_sync_output_detect("xterm-256color", "WezTerm") == 1);
+    assert(tui_sync_output_detect("xterm-256color", "iTerm.app") == 1);
+    /* xterm and the multiplexers name themselves: left to the probe. */
+    assert(tui_sync_output_detect("xterm-256color", NULL) == 0);
+    assert(tui_sync_output_detect("tmux-256color", "tmux") == 0);
+    assert(tui_sync_output_detect("screen", NULL) == 0);
+    assert(tui_sync_output_detect(NULL, NULL) == 0);
 }
 
 /* The keyboard flags answer: `CSI ? <flags> u`. Support is the PRESENCE
@@ -607,6 +663,8 @@ int main(void)
     RUN_TEST(test_query_bytes);
     RUN_TEST(test_kbd_flags_reply);
     RUN_TEST(test_clipboard_events_reply);
+    RUN_TEST(test_sync_output_reply);
+    RUN_TEST(test_sync_output_detect);
     RUN_TEST(test_kbd_flags_and_da1_do_not_collide);
     RUN_TEST(test_da1_sixel_attr);
     RUN_TEST(test_kitty_ack);

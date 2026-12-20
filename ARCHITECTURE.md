@@ -347,6 +347,15 @@ shipped (fixed 2026-10-19):**
   emissions stage, only the outermost close writes, and
   `out_write_count` (one per paint) is what tests assert. The paint
   section of `src/runtime.c` carries the same reasoning in code.
+- **Presentation-atomic**: a terminal cannot see where a write ends (a large
+  write reaches it as several reads), so when it supports DECSET 2026 the
+  paint is staged inside `CSI ? 2026 h` … `CSI ? 2026 l` and leaves in the
+  same single write; nothing can come between the markers and the bytes they
+  enclose. Only the outermost paint carries a pair. Whether to bracket is
+  `TuiRuntimeConfig.sync_output`: AUTO brackets when `TERM`/`TERM_PROGRAM`
+  names a terminal known to support it (`tui_sync_output_detect`, applied only
+  when the output is a terminal, so the first frame is bracketed too) or the
+  probe's `CSI ? 2026 $ p` answer says so; OFF and ON override.
 
 Four boundaries are load-bearing and must not be collapsed:
 
@@ -630,7 +639,7 @@ stdin are captured (payload only, introducer and terminator stripped) and
 never dispatched to components. `CSI ?...c` (DA1), `CSI ...t` replies,
 the keyboard flags answer `CSI ?<flags>u` (told apart from a key event by
 its `?` — a key is `CSI <code>u`) and DECRQM answers such as
-`CSI ?5522;<Ps>$y` are captured the same way. The parser
+`CSI ?5522;<Ps>$y` / `CSI ?2026;<Ps>$y` are captured the same way. The parser
 parks them on a small ring only while a probe has claimed replies
 (`tui_input_parser_claim_reply`), so unsolicited string traffic (a terminal
 echoing OSC 52, image passthrough) is dropped rather than accumulated; the
@@ -652,9 +661,9 @@ without emitting a message.
 
 Declaring `TuiView.probe_terminal = 1` asks the runtime to probe the
 terminal once: kitty graphics query + `CSI ? u` (keyboard flags) +
-clipboard-events DECRQM (`CSI ? 5522 $ p`) + DA1 + `CSI 16 t` + XTVERSION,
-emitted ahead of that frame's content. Replies are
-decoded as they arrive; `TUI_MSG_TERM_REPLY` is not posted to the component
+clipboard-events and synchronized-output DECRQMs (`CSI ? 5522 $ p`,
+`CSI ? 2026 $ p`) + DA1 + `CSI 16 t` + XTVERSION, emitted ahead of that
+frame's content. Replies are decoded as they arrive; `TUI_MSG_TERM_REPLY` is not posted to the component
 (the runtime consumes it). `TuiRuntimeConfig::on_term_reply` fires exactly
 once: on the probe's deadline or on loop exit, so a
 vanished or silent terminal still reaches a verdict. The deadline — not
@@ -674,10 +683,11 @@ pass gates an IMAGE unit on this profile (see stream.h); a gated batch
 with no probe outstanding resolves conservatively rather than deadlock,
 and one whose host armed no deadline is settled rather than held.
 
-The probe query asks six questions: the kitty graphics check, the keyboard
+The probe query asks seven questions: the kitty graphics check, the keyboard
 flags query, the clipboard-events DECRQM (`CSI ? 5522 $ p`, whose
-`CSI ? 5522 ; Ps $ y` answer sets `clipboard_events` for Ps 1 or 2), DA1
-(sixel attribute 4), cell size (`CSI 16 t`) and XTVERSION.
+`CSI ? 5522 ; Ps $ y` answer sets `clipboard_events` for Ps 1 or 2), the
+synchronized-output DECRQM (`CSI ? 2026 $ p`, whose answer sets `sync_output`
+the same way), DA1 (sixel attribute 4), cell size (`CSI 16 t`) and XTVERSION.
 
 The decoder is deliberately grammar-only (`tui_term_profile_feed`),
 and the query bytes are a pure function (`tui_term_probe_query`), so

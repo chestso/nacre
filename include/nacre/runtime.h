@@ -135,6 +135,15 @@ typedef void (*TuiOnResize)(int width, int height, void *user_data);
 /* Callback: called after stdin input is processed through the runtime */
 typedef void (*TuiOnStdinProcessed)(void *user_data);
 
+/* Synchronized output (DECSET 2026): whether each paint is wrapped in
+ * the begin/end pair so the terminal presents it as one frame. */
+typedef enum
+{
+    TUI_SYNC_OUTPUT_AUTO = 0, /* the environment hint or the probe's answer */
+    TUI_SYNC_OUTPUT_OFF,      /* never bracket */
+    TUI_SYNC_OUTPUT_ON        /* always bracket */
+} TuiSyncOutput;
+
 /* Callback: the terminal capability probe reached its verdict — a
  * profile arrived, or the deadline passed (see terminal_profile.h).
  * Fires exactly once per probe, on the loop thread. The profile is
@@ -178,6 +187,13 @@ typedef struct TuiRuntimeConfig
      * geometry of committed scrollback, so it must not change after
      * the first byte is emitted. */
     TuiWidthModel width_model;
+
+    /* Wrap every paint in DECSET 2026 so the terminal presents it as one
+     * frame. AUTO (zero) brackets when the environment names a terminal
+     * that supports it (tui_sync_output_detect, only when the output is
+     * a terminal) or the probe's DECRQM answer says so. OFF and ON are
+     * the escape hatches for an embedding that knows better. */
+    TuiSyncOutput sync_output;
 
     /* How long the terminal gets to answer the capability probe before
      * the verdict is whatever arrived plus the environment hints
@@ -358,6 +374,8 @@ struct TuiRuntime
     int paint_depth;               /* >0: a paint is open; interior emits
                                     * buffer instead of delivering */
     DynamicBuffer *out_stage;      /* bytes staged for the open paint */
+    int out_bracketed;             /* out_stage opens with the 2026 begin marker */
+    int sync_env_hint;             /* the environment names a 2026 terminal */
     unsigned long out_write_count; /* deliveries (writes pushed to the
                                     * terminal), for tests asserting the
                                     * boundary rather than byte content */

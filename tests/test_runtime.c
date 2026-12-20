@@ -4512,6 +4512,146 @@ static void test_paint_delivery_through_a_pipe(void)
 #endif
 }
 
+/* ========================================================================
+ * Synchronized output: a paint is bracketed in DECSET 2026
+ *
+ * The markers are staged with the paint, so they leave in the same ONE
+ * write and nothing the application writes can come between them and
+ * the bytes they enclose.
+ * ======================================================================== */
+
+/* One inline frame through a runtime configured with `mode`; returns
+ * the bytes that frame wrote and, through *writes, how many deliveries
+ * it took. */
+static const char *sync_frame(TuiSyncOutput mode, int answered, char *buf,
+                              size_t cap, unsigned long *writes)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .raw_mode = 0, .output = out, .sync_output = mode };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+    rt->profile.sync_output = answered;
+    tui_runtime_start(rt);
+
+    reset_view_stub();
+    s_view_content = "frame\r\n";
+    s_view_to_return.render_mode = TUI_RENDER_INLINE;
+    s_view_to_return.cursor = tui_cursor_at(1, 1);
+
+    long start = out_end(out);
+    unsigned long before = rt->out_write_count;
+    tui_runtime_flush(rt);
+    *writes = rt->out_write_count - before;
+    kbd_capture(out, buf, cap);
+    memmove(buf, buf + start, strlen(buf + start) + 1);
+
+    tui_runtime_stop(rt);
+    tui_runtime_free(rt);
+    fclose(out);
+    return buf;
+}
+
+static void test_sync_output_brackets_one_write(void)
+{
+    char on[4096], off[4096];
+    unsigned long writes_on, writes_off;
+    sync_frame(TUI_SYNC_OUTPUT_ON, 0, on, sizeof(on), &writes_on);
+    sync_frame(TUI_SYNC_OUTPUT_OFF, 0, off, sizeof(off), &writes_off);
+
+    assert(writes_on == 1 && writes_off == 1);
+    size_t n = strlen(on), b = strlen(ANSI_SYNC_BEGIN), e = strlen(ANSI_SYNC_END);
+    assert(strncmp(on, ANSI_SYNC_BEGIN, b) == 0);
+    assert(n >= b + e && strcmp(on + n - e, ANSI_SYNC_END) == 0);
+    assert(kbd_count(on, ANSI_SYNC_BEGIN) == 1 && kbd_count(on, ANSI_SYNC_END) == 1);
+    /* Between the markers: exactly the bytes of the unbracketed frame. */
+    assert(n - b - e == strlen(off));
+    assert(memcmp(on + b, off, strlen(off)) == 0);
+}
+
+/* Unprobed, not told, and not a terminal: the bytes are unchanged, even
+ * when the environment names a terminal that supports the mode. */
+static void test_sync_output_auto_needs_a_terminal_or_an_answer(void)
+{
+    char buf[4096];
+    unsigned long writes;
+    const char *saved = getenv("TERM");
+    char *term = saved ? strdup(saved) : NULL;
+    setenv("TERM", "xterm-kitty", 1);
+
+    sync_frame(TUI_SYNC_OUTPUT_AUTO, 0, buf, sizeof(buf), &writes);
+    assert(kbd_count(buf, ANSI_SYNC_BEGIN) == 0);
+
+    /* The probe's DECRQM answer turns it on. */
+    sync_frame(TUI_SYNC_OUTPUT_AUTO, 1, buf, sizeof(buf), &writes);
+    assert(kbd_count(buf, ANSI_SYNC_BEGIN) == 1);
+    assert(kbd_count(buf, ANSI_SYNC_END) == 1);
+
+    /* An explicit OFF beats the answer. */
+    sync_frame(TUI_SYNC_OUTPUT_OFF, 1, buf, sizeof(buf), &writes);
+    assert(kbd_count(buf, ANSI_SYNC_BEGIN) == 0);
+
+    if (term)
+        setenv("TERM", term, 1);
+    else
+        unsetenv("TERM");
+    free(term);
+}
+
+/* A commit pass nests paints; the markers frame the outermost one. */
+static void test_sync_output_nested_paints_share_one_pair(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .raw_mode = 0,
+                             .output = out,
+                             .sync_output = TUI_SYNC_OUTPUT_ON };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+    tui_runtime_start(rt);
+
+    reset_view_stub();
+    s_view_content = "frame\r\n";
+    s_view_to_return.render_mode = TUI_RENDER_INLINE;
+    s_view_to_return.cursor = tui_cursor_at(1, 1);
+    tui_runtime_flush(rt);
+
+    long start = out_end(out);
+    unsigned long before = rt->out_write_count;
+    tui_runtime_transcript_write(rt, "scrollback\r\n", 12, 0);
+    assert(rt->out_write_count - before == 1);
+
+    char buf[8192];
+    const char *seg = kbd_capture(out, buf, sizeof(buf)) + start;
+    assert(strncmp(seg, ANSI_SYNC_BEGIN, strlen(ANSI_SYNC_BEGIN)) == 0);
+    assert(kbd_count(seg, ANSI_SYNC_BEGIN) == 1);
+    assert(kbd_count(seg, ANSI_SYNC_END) == 1);
+    assert(strstr(seg, "scrollback") != NULL);
+
+    tui_runtime_stop(rt);
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
+/* A paint that emits nothing leaves no markers behind. */
+static void test_sync_output_empty_paint_writes_nothing(void)
+{
+    FILE *out = tmpfile();
+    assert(out != NULL);
+    TuiRuntimeConfig cfg = { .raw_mode = 0,
+                             .output = out,
+                             .sync_output = TUI_SYNC_OUTPUT_ON };
+    TuiRuntime *rt = tui_runtime_create(&view_stub_component, NULL, &cfg);
+    assert(rt != NULL);
+
+    long start = out_end(out);
+    tui_runtime_clear_inline(rt); /* no frame is up: nothing to erase */
+    assert(out_end(out) == start);
+
+    tui_runtime_free(rt);
+    fclose(out);
+}
+
 /* A screen-buffer swap (1049h/l) restores a visibility nacre never set, so
  * the tracked state is forgotten and the next frame re-establishes it with
  * an explicit byte. */
@@ -4862,6 +5002,10 @@ int main(void)
     RUN_TEST(test_paint_transcript_write_delivers_once);
     RUN_TEST(test_paint_clear_inline_delivers_once);
     RUN_TEST(test_paint_delivery_through_a_pipe);
+    RUN_TEST(test_sync_output_brackets_one_write);
+    RUN_TEST(test_sync_output_auto_needs_a_terminal_or_an_answer);
+    RUN_TEST(test_sync_output_nested_paints_share_one_pair);
+    RUN_TEST(test_sync_output_empty_paint_writes_nothing);
     RUN_TEST(test_width_model_explicit_before_init);
     RUN_TEST(test_width_model_auto_detects_before_init);
     RUN_TEST(test_width_model_auto_detects_kitty);

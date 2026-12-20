@@ -36,7 +36,8 @@
  *     before `resolved`. A consumer whose capability is env-visible
  *     needs no gate.
  *   - QUERY-DERIVED (kitty_graphics, kitty_placeholders, cell_w_px,
- *     cell_h_px, kbd_protocol, kbd_flags, clipboard_events): meaningful only once
+ *     cell_h_px, kbd_protocol, kbd_flags, clipboard_events, sync_output):
+ *     meaningful only once
  *     `resolved` is set — before that the terminal has not answered,
  *     which is not the same as "no".
  *
@@ -114,6 +115,14 @@ typedef struct TuiTerminalProfile
      * Ps 0, Ps 4, or no answer. Query-derived: meaningful only once
      * `resolved`. */
     int clipboard_events;
+
+    /* Synchronized output (DECSET 2026): set when the DECRQM answer
+     * `CSI ? 2026 ; Ps $ y` reported Ps 1 (set) or 2 (reset). 0 for
+     * Ps 0, Ps 4, or no answer. Query-derived. The runtime brackets a
+     * paint when this is set OR the environment names a terminal known
+     * to support the mode (tui_sync_output_detect), so the first frame,
+     * which goes out before any answer, is bracketed too. */
+    int sync_output;
 } TuiTerminalProfile;
 
 /* The runtime's profile. Never NULL. `resolved` tells whether a probe
@@ -121,7 +130,8 @@ typedef struct TuiTerminalProfile
 const TuiTerminalProfile *tui_runtime_terminal_profile(struct TuiRuntime *rt);
 
 /* Probe query bytes (see step 2 above): kitty graphics query, kitty
- * keyboard flags, clipboard-events DECRQM, DA1, cell size, XTVERSION —
+ * keyboard flags, clipboard-events and synchronized-output DECRQMs, DA1,
+ * cell size, XTVERSION —
  * in the order kitty
  * documents (support query first, then DA1, so a terminal without
  * graphics answers DA1 alone). Exposed for tests and for consumers
@@ -202,5 +212,20 @@ TuiWidthModel tui_width_model_detect(const char *term, const char *tmux,
 
 /* tui_width_model_detect() over the process environment. */
 TuiWidthModel tui_width_model_detect_env(void);
+
+/* ---- Synchronized output (DECSET 2026) -------------------------------
+ *
+ * Does the environment name a terminal that implements synchronized
+ * output? A hint for the frames that leave before the probe's DECRQM
+ * answer arrives, and for an app that never probes. TERM prefixes:
+ * xterm-kitty, xterm-ghostty, portty, coffer, foot, alacritty, contour;
+ * TERM_PROGRAM: WezTerm, iTerm.app, ghostty. Anything else (including a
+ * multiplexer, whose TERM names itself) is 0 and waits for the probe.
+ * A wrong yes costs nothing: a terminal ignores a private mode it does
+ * not know. */
+int tui_sync_output_detect(const char *term, const char *term_program);
+
+/* tui_sync_output_detect() over the process environment. */
+int tui_sync_output_detect_env(void);
 
 #endif /* NACRE_TERMINAL_PROFILE_H */

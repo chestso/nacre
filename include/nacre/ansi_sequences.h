@@ -43,6 +43,11 @@
 #define ANSI_HIDE_CURSOR              CSI "?25l"
 #define ANSI_SHOW_CURSOR              CSI "?25h"
 
+/* Synchronized output (DECSET 2026): the terminal presents what lies
+ * between the markers as one frame. */
+#define ANSI_SYNC_BEGIN CSI "?2026h"
+#define ANSI_SYNC_END   CSI "?2026l"
+
 /* Final characters for control sequences */
 #define CUP_FINAL     "H" /* CUP (Cursor Position) */
 #define ED_FINAL      "J" /* ED (Erase in Display) */

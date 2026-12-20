@@ -36,6 +36,7 @@
  *   ESC _ Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \   kitty, 1x1 RGB query
  *   ESC [ ? u                                      kitty keyboard flags
  *   ESC [ ? 5522 $ p                               DECRQM clipboard events
+ *   ESC [ ? 2026 $ p                               DECRQM synchronized output
  *   ESC [ c                                        DA1 (sixel = attr 4)
  *   ESC [ 16 t                                     cell size in pixels
  *   ESC [ > 0 q                                    XTVERSION
@@ -52,6 +53,7 @@ size_t tui_term_probe_query(char *buf, size_t cap)
     static const char query[] = "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
                                 "\033[?u"
                                 "\033[?5522$p"
+                                "\033[?2026$p"
                                 "\033[c"
                                 "\033[16t"
                                 "\033[>0q";
@@ -248,6 +250,26 @@ void tui_term_profile_apply_env(TuiTerminalProfile *p)
                          getenv("COLORTERM"), getenv("TERM"));
 }
 
+int tui_sync_output_detect(const char *term, const char *term_program)
+{
+    static const char *const terms[] = { "xterm-kitty", "xterm-ghostty", "portty",
+                                         "coffer", "foot", "alacritty",
+                                         "contour" };
+    static const char *const programs[] = { "WezTerm", "iTerm.app", "ghostty" };
+    for (size_t i = 0; i < sizeof(terms) / sizeof(terms[0]); i++)
+        if (ci_starts_with(term, terms[i]))
+            return 1;
+    for (size_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++)
+        if (term_program && strcmp(term_program, programs[i]) == 0)
+            return 1;
+    return 0;
+}
+
+int tui_sync_output_detect_env(void)
+{
+    return tui_sync_output_detect(getenv("TERM"), getenv("TERM_PROGRAM"));
+}
+
 /* ------------------------------------------------------------------ */
 /* Reply decoding                                                      */
 /* ------------------------------------------------------------------ */
@@ -335,22 +357,32 @@ static int decode_kbd_flags(TuiTerminalProfile *p, const char *s, size_t len)
     return 1;
 }
 
-/* DECRQM answer for clipboard paste events: "[?5522;<Ps>$y" (the
- * answer to `CSI ? 5522 $ p`). Ps 1 (set) and 2 (reset) mean the
- * terminal supports the mode; 0 and 4 mean it does not. Any
- * well-formed answer is recognised even when the terminal says no.
- * Checked before DA1: DA1's scan accepts every "[?" payload and would
- * read a ";4" as its sixel attribute. */
-static int decode_decrpm_5522(TuiTerminalProfile *p, const char *s, size_t len)
+/* DECRQM answer: "[?<mode>;<Ps>$y" (the answer to `CSI ? <mode> $ p`).
+ * Ps 1 (set) and 2 (reset) mean the terminal supports the mode; 0 and 4
+ * mean it does not. Any well-formed answer for a mode the probe asked
+ * about is recognised even when the terminal says no. Checked before
+ * DA1: DA1's scan accepts every "[?" payload and would read a ";4" as
+ * its sixel attribute. */
+static int decode_decrpm(TuiTerminalProfile *p, const char *s, size_t len)
 {
-    if (!match(s, len, "[?5522;"))
+    if (!match(s, len, "[?"))
         return 0;
-    size_t i = 7;
+    size_t i = 2;
     int ok = 0;
+    int mode = scan_dec(s, len, &i, &ok);
+    if (!ok || i >= len || s[i] != ';')
+        return 0;
+    i++;
     int ps = scan_dec(s, len, &i, &ok);
     if (!ok || i + 2 != len || s[i] != '$' || s[i + 1] != 'y')
         return 0;
-    p->clipboard_events = (ps == 1 || ps == 2);
+    int supported = (ps == 1 || ps == 2);
+    if (mode == 5522)
+        p->clipboard_events = supported;
+    else if (mode == 2026)
+        p->sync_output = supported;
+    else
+        return 0;
     return 1;
 }
 
@@ -410,7 +442,7 @@ int tui_term_profile_feed(TuiTerminalProfile *p, const char *payload,
          * claim them. */
         if (decode_kbd_flags(p, payload, len))
             return 1;
-        if (decode_decrpm_5522(p, payload, len))
+        if (decode_decrpm(p, payload, len))
             return 1;
         if (decode_da1(p, payload, len))
             return 1;

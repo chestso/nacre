@@ -333,6 +333,24 @@ static int runtime_tick_due(TuiRuntime *runtime, long long tick_at_ms)
 /* Push the paint's staged bytes to the output in one write. */
 static void runtime_deliver(TuiRuntime *runtime);
 
+/* Should this paint be bracketed in DECSET 2026? The terminal presents
+ * everything between the markers as one frame, which is the only frame
+ * boundary a terminal can be told: it cannot see where one write ends
+ * (a large write reaches it in several reads). The markers are staged
+ * in the same buffer as the paint, so nothing can come between them and
+ * the bytes they enclose. */
+static int runtime_sync_output(const TuiRuntime *runtime)
+{
+    switch (runtime->config.sync_output) {
+    case TUI_SYNC_OUTPUT_OFF:
+        return 0;
+    case TUI_SYNC_OUTPUT_ON:
+        return 1;
+    default:
+        return runtime->sync_env_hint || runtime->profile.sync_output;
+    }
+}
+
 /* Append bytes to the open paint (or, when no paint is open, deliver
  * them immediately — a direct call from an embedding). */
 static void runtime_emit(TuiRuntime *runtime, const char *bytes, size_t len)
@@ -343,9 +361,14 @@ static void runtime_emit(TuiRuntime *runtime, const char *bytes, size_t len)
     if (!runtime->out_stage)
         runtime->out_stage = dynamic_buffer_create(len > 4096 ? len : 4096);
 
-    if (runtime->out_stage)
+    if (runtime->out_stage) {
+        if (dynamic_buffer_len(runtime->out_stage) == 0 &&
+            runtime_sync_output(runtime)) {
+            dynamic_buffer_append_str(runtime->out_stage, ANSI_SYNC_BEGIN);
+            runtime->out_bracketed = 1;
+        }
         dynamic_buffer_append(runtime->out_stage, bytes, len);
-    else /* out of memory: degrade to a direct write, never lose bytes */
+    } else /* out of memory: degrade to a direct write, never lose bytes */
         fwrite(bytes, 1, len, runtime->output);
 
     if (runtime->paint_depth == 0)
@@ -403,6 +426,18 @@ static int runtime_delivery_fd(FILE *fp)
     return fd;
 }
 
+/* Is the output a terminal? */
+static int runtime_output_is_tty(FILE *fp)
+{
+#ifdef _WIN32
+    int fd = _fileno(fp);
+    return fd >= 0 && _isatty(fd);
+#else
+    int fd = fileno(fp);
+    return fd >= 0 && isatty(fd);
+#endif
+}
+
 /* Write `len` bytes to `fd`, retrying on EINTR/short writes. */
 static void runtime_write_fd(int fd, const char *bytes, size_t len)
 {
@@ -442,6 +477,9 @@ static void runtime_deliver(TuiRuntime *runtime)
     fflush(fp);
 
     DynamicBuffer *stage = runtime->out_stage;
+    if (stage && runtime->out_bracketed)
+        dynamic_buffer_append_str(stage, ANSI_SYNC_END);
+    runtime->out_bracketed = 0;
     size_t len = stage ? dynamic_buffer_len(stage) : 0;
     if (len > 0) {
         const char *data = dynamic_buffer_data(stage);
@@ -708,6 +746,11 @@ TuiRuntime *tui_runtime_create(TuiComponent *component, void *component_config,
 
     /* Resolve output target */
     runtime->output = runtime->config.output ? runtime->config.output : stdout;
+
+    /* The environment describes the terminal the output goes to, so it
+     * is a hint only when the output is one. */
+    runtime->sync_env_hint = runtime_output_is_tty(runtime->output) &&
+                             tui_sync_output_detect_env();
 
     /* No frame has run, so the terminal's cursor visibility is unknown
      * to nacre; the first frame establishes it (the plan's TERM_SHOW /
