@@ -4552,6 +4552,33 @@ static const char *sync_frame(TuiSyncOutput mode, int answered, char *buf,
     return buf;
 }
 
+static void env_set(const char *name, const char *value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value)
+        setenv(name, value, 1);
+    else
+        unsetenv(name);
+#endif
+}
+
+static void env_save(const char *name, char *buf, size_t cap, int *had)
+{
+    const char *v = getenv(name);
+    *had = v != NULL;
+    if (v)
+        snprintf(buf, cap, "%s", v);
+    else
+        buf[0] = '\0';
+}
+
+static void env_restore(const char *name, const char *value, int had)
+{
+    env_set(name, had ? value : NULL);
+}
+
 static void test_sync_output_brackets_one_write(void)
 {
     char on[4096], off[4096];
@@ -4575,9 +4602,10 @@ static void test_sync_output_auto_needs_a_terminal_or_an_answer(void)
 {
     char buf[4096];
     unsigned long writes;
-    const char *saved = getenv("TERM");
-    char *term = saved ? strdup(saved) : NULL;
-    setenv("TERM", "xterm-kitty", 1);
+    char saved[256];
+    int had;
+    env_save("TERM", saved, sizeof(saved), &had);
+    env_set("TERM", "xterm-kitty");
 
     sync_frame(TUI_SYNC_OUTPUT_AUTO, 0, buf, sizeof(buf), &writes);
     assert(kbd_count(buf, ANSI_SYNC_BEGIN) == 0);
@@ -4591,11 +4619,7 @@ static void test_sync_output_auto_needs_a_terminal_or_an_answer(void)
     sync_frame(TUI_SYNC_OUTPUT_OFF, 1, buf, sizeof(buf), &writes);
     assert(kbd_count(buf, ANSI_SYNC_BEGIN) == 0);
 
-    if (term)
-        setenv("TERM", term, 1);
-    else
-        unsetenv("TERM");
-    free(term);
+    env_restore("TERM", saved, had);
 }
 
 /* A commit pass nests paints; the markers frame the outermost one. */
@@ -4787,33 +4811,6 @@ static TuiComponent fail_component = {
     .view = fail_view,
     .free = fail_free,
 };
-
-static void env_set(const char *name, const char *value)
-{
-#ifdef _WIN32
-    _putenv_s(name, value ? value : "");
-#else
-    if (value)
-        setenv(name, value, 1);
-    else
-        unsetenv(name);
-#endif
-}
-
-static void env_save(const char *name, char *buf, size_t cap, int *had)
-{
-    const char *v = getenv(name);
-    *had = v != NULL;
-    if (v)
-        snprintf(buf, cap, "%s", v);
-    else
-        buf[0] = '\0';
-}
-
-static void env_restore(const char *name, const char *value, int had)
-{
-    env_set(name, had ? value : NULL);
-}
 
 /* The model is installed BEFORE init(), so a component that composes (and
  * measures) eagerly inside init sees the terminal's rule, and it stays
