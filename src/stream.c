@@ -2427,12 +2427,12 @@ static int live_plan(const TuiTranscript *tc, DynamicBuffer *out, int width,
     return kept;
 }
 
-void tui_transcript_view(const TuiTranscript *t, DynamicBuffer *out, int width,
-                         int rows_cap)
+int tui_transcript_view(const TuiTranscript *t, DynamicBuffer *out, int width,
+                        int rows_cap)
 {
     if (!t || !out)
-        return;
-    (void)live_plan(t, out, width, rows_cap, 0);
+        return 0;
+    return live_plan(t, out, width, rows_cap, 0);
 }
 
 int tui_transcript_live_rows(const TuiTranscript *t, int width, int rows_cap)

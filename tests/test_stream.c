@@ -892,9 +892,14 @@ static void test_tall_table_windows_to_tail(void)
     assert(strstr(h_view(h), "L|| h |") == NULL);   /* head windowed away */
     assert(strstr(h_view(h), "| r00 |") == NULL);
 
-    /* live_rows and view agree (same planner) */
-    int rows = tui_transcript_live_rows(h->t, 60, 4);
+    /* view returns the rows from the plan whose bytes it just emitted;
+     * the count-only entry point agrees without a second definition. */
+    dynamic_buffer_clear(h->view);
+    int rows = tui_transcript_view(h->t, h->view, 60, 4);
     assert(rows == 4);
+    assert(strstr(h->view->data, "L|| r28 |") != NULL);
+    assert(strstr(h->view->data, "L|| h |") == NULL);
+    assert(tui_transcript_live_rows(h->t, 60, 4) == rows);
 
     /* finalize: ALL rows commit, in order, exactly once */
     h_send(h, tui_msg_stream_delta(0, "\n", 1));

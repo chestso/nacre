@@ -1276,8 +1276,9 @@ tui_runtime_post(rt, tui_msg_transcript_clear());
 
 Embedding the transcript? Send it stream messages and
 `TUI_MSG_WINDOW_SIZE` through `tui_transcript_update(t, msg)`. Paint
-the live region with `tui_transcript_view(t, out, width, rows_cap)`.
-Get the row count from `tui_transcript_live_rows`.
+the live region with `tui_transcript_view(t, out, width, rows_cap)`;
+its return is the emitted row count from that same plan. Use
+`tui_transcript_live_rows` only when counting without emitting.
 
 ### 11.3 The row sink
 

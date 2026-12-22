@@ -492,13 +492,15 @@ TuiUpdateResult tui_transcript_update(TuiTranscript *t, TuiMsg msg);
 
 /* Live region for the current frame: rows the next view() will emit,
  * never the transcript. `rows_cap` is the parent's row budget; the
- * planner clips to the TAIL of the live content. */
-void tui_transcript_view(const TuiTranscript *t, DynamicBuffer *out, int width,
-                         int rows_cap);
+ * planner clips to the TAIL of the live content. Returns the number of
+ * emitted rows, from the same plan as the bytes, for footer/cursor
+ * placement. */
+int tui_transcript_view(const TuiTranscript *t, DynamicBuffer *out, int width,
+                        int rows_cap);
 
-/* Row count of exactly what tui_transcript_view() would emit at the
- * same width/rows_cap (same internal planner; no second
- * implementation to drift), for footer/cursor placement. */
+/* Count-only form of tui_transcript_view(), through the same internal
+ * planner. Callers that emit the view should use its return instead of
+ * planning the same live content twice. */
 int tui_transcript_live_rows(const TuiTranscript *t, int width, int rows_cap);
 
 /* ----- Test / introspection seams ----- */

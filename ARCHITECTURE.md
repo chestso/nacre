@@ -325,6 +325,12 @@ where rendering can still change:
 - **block** — tables: the live block is windowed to its tail and
   rendered once, at finalize.
 
+`tui_transcript_view()` returns the row count from the same live plan
+that produces its bytes. An embedding that paints the view must consume
+that return rather than calling `tui_transcript_live_rows()` first and
+planning the content twice; the count-only entry point remains for a
+caller that is not emitting.
+
 The commit pass runs at the top of `tui_runtime_flush()` for the
 attached transcript (`tui_runtime_set_transcript`), so all units
 staged in one update reach the scrollback through ONE
