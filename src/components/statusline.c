@@ -10,10 +10,12 @@
  *
  *   over = want - w. When over > 0 the row does not fit, and the
  *   declarations say what gives: shrink to `min_cols` in descending
- *   priority (0 = FIXED, never shrunk), then below the floor in the same
- *   order, down to 0 — a segment at 0 columns is dropped whole, pad
- *   included. Anything still over overflows into the terminal's EL (the
- *   fixed chrome is the row; it is never cut).
+ *   priority (0 = FIXED, never shrunk by the ladder), then below the
+ *   floor in the same order, down to 0 — a segment at 0 columns is
+ *   dropped whole, pad included. If even the fixed chrome cannot fit,
+ *   the composed row is hard-trimmed at the row's edge (on a grapheme
+ *   boundary): a status row never exceeds the width it lays out against,
+ *   because a wrapped inline row would break the frame's row arithmetic.
  *
  *   The slack (w - placed) then goes to the FILL segments. Columns:
  *   LEFT segments pack from column 0 in declaration order; the first
@@ -250,6 +252,38 @@ static int slot_pad(const struct TuiStatusLineSlot *slot)
     return slot->cols > 0 ? slot->pad : 0;
 }
 
+/* Last-resort fit: hard-trim the composed row to `cols` display columns
+ * on a grapheme boundary, trimming the recorded pieces in step. Called
+ * only when the priority ladder could not make the declared segments fit
+ * (the fixed chrome alone is wider than the row). */
+static void row_clip(TuiStatusLine *sl, int cols)
+{
+    if (sl->row_len == 0)
+        return;
+    if (cols <= 0) {
+        sl->row_len = 0;
+        sl->n_pieces = 0;
+        return;
+    }
+    TuiTextFit fit = tui_text_fit(sl->row, sl->row_len, cols, 0);
+    if (!fit.clipped)
+        return;
+    size_t keep = fit.bytes;
+    size_t n = 0;
+    for (size_t i = 0; i < sl->n_pieces; i++) {
+        if (sl->pieces[i].off >= keep)
+            break;
+        size_t len = sl->pieces[i].len;
+        if (sl->pieces[i].off + len > keep)
+            len = keep - sl->pieces[i].off;
+        sl->pieces[n] = sl->pieces[i];
+        sl->pieces[n].len = len;
+        n++;
+    }
+    sl->n_pieces = n;
+    sl->row_len = keep;
+}
+
 /* Rebuild the composed row from the current declarations. */
 static void statusline_layout(TuiStatusLine *sl)
 {
@@ -417,6 +451,11 @@ static void statusline_layout(TuiStatusLine *sl)
         sl->pieces[sl->n_pieces].style = s->style;
         sl->n_pieces++;
     }
+
+    /* Even the fixed segments can exceed the row; clip rather than let
+     * the terminal wrap the row into physical rows the planner does not
+     * count. */
+    row_clip(sl, w);
 }
 
 /* ---------------------------------------------------------------- */

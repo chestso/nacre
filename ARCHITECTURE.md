@@ -62,12 +62,15 @@ priority + min_cols + pad_left) and the component does the columns:
   separator rule); the first non-LEFT segment starts the right-packed
   group, whose last segment ends at `w - 1`.
 - When the declared row is wider than the terminal, `priority` decides
-  what gives (higher first; `0` = FIXED, never shrunk) down to each
-  segment's `min_cols` floor, then below it to 0 — and a segment at 0
-  columns is dropped whole, `pad_left` included. Elision keeps the head,
-  cuts on a grapheme boundary and marks the cut with `…`; a segment that
-  cannot use its last column (a wide glyph) hands it back to the fills, so
-  a row with a fill is always exactly the terminal width.
+  what gives (higher first; `0` = FIXED, never shrunk by the ladder) down
+  to each segment's `min_cols` floor, then below it to 0 — and a segment
+  at 0 columns is dropped whole, `pad_left` included. Elision keeps the
+  head, cuts on a grapheme boundary and marks the cut with `…`; a segment
+  that cannot use its last column (a wide glyph) hands it back to the
+  fills, so a row with a fill is always exactly the terminal width. If
+  the fixed chrome alone exceeds the width, the composed row is
+  hard-trimmed at the row's edge on a grapheme boundary — a status row
+  never paints wider than it was laid out against.
 - The row is composed EAGERLY by the setters into a reused buffer (an
   identical declaration set is a no-op), so `tui_statusline_view()` is a
   pure emit: `\r` + EL + the row, no trailing newline. Placement is the

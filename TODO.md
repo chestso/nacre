@@ -147,6 +147,31 @@ deleted. Deferred:
   component — a taller row breaks the separator contract and the frame
   budget math the one-row shape is built on.
 
+## Inline-frame width invariant (follow-ups)
+
+The inline frame counts rows by `'\n'` (`content_line_count()` in
+`reconcile.c`) and positions/erases the cursor with relative moves
+(`TERM_PLACE_INLINE`, `inline_cursor_row`). Every row a component paints in
+an inline frame must therefore fit the terminal width: a wider row is
+soft-wrapped by the terminal into physical rows the plan does not count, and
+the cursor-up/placement drifts on every flush. `stream.c`'s live sinks and
+textinput's WRAP layout enforce it by explicit wrapping; `list_popup` clips
+its title and rows to the terminal width (the terminal width is the final
+cap, after `MIN_POPUP_WIDTH`) and `statusline` hard-trims its composed row
+when the fixed chrome alone cannot fit.
+
+The runtime has no guard for the invariant; a per-flush physical-row count
+would also let inline components soft-wrap like committed transcript bytes.
+The width-change erase's `tui_inline_reflow_extent()` already computes
+physical rows (and the cursor's physical row) from the recorded frame bytes
+and could be generalized for that path. An **erase-first** inline branch in
+`tui_term_plan` / `tui_runtime_flush` (wipe the previous frame before
+writing the new content) would also remove the per-row EL from the live
+sinks and textinput; with the physical-row count and a cursor physical-row
+mapping the live frame could emit unwrapped rows like committed bytes. The
+per-physical-row-EL alternative is rejected as fragile against the
+terminal's pending-wrap state at the width boundary.
+
 ## textinput overflow (follow-ups)
 
 The vertical window landed: one layout, one emitter, `NATURAL` / `FIXED` /

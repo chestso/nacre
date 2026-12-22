@@ -62,9 +62,13 @@ typedef enum
  * Shrinking (only when the declared row does not fit): segments are
  * shrunk to their `min_cols` floor in descending `priority` order, then
  * below it in the same order; a segment that reaches 0 columns is dropped
- * whole, `pad_left` included. `priority` 0 means FIXED — never shrunk,
- * which is what protects a glyph or a gauge. Elision keeps the head, cuts
- * on a grapheme-cluster boundary and marks the cut with `…` (U+2026). */
+ * whole, `pad_left` included. `priority` 0 means FIXED — never shrunk by
+ * that ladder, which is what protects a glyph or a gauge. If the fixed
+ * segments alone still exceed the row width, the composed row is
+ * hard-trimmed at the row's edge on a grapheme boundary, so a status row
+ * never exceeds the width it was laid out against. Elision keeps the
+ * head, cuts on a grapheme-cluster boundary and marks the cut with `…`
+ * (U+2026). */
 typedef struct TuiSegment
 {
     const char *text; /* UTF-8; the setter copies it (FILL: the unit) */

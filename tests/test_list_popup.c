@@ -7,6 +7,7 @@
 
 #include <nacre/components/list_popup.h>
 #include <nacre/dynamic_buffer.h>
+#include <nacre/unicode.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;
@@ -712,6 +713,22 @@ static char *render_popup(TuiListPopup *p)
     return out;
 }
 
+/* The inline-frame invariant: no painted row may exceed the terminal
+ * width, or the terminal soft-wraps it into physical rows the frame
+ * planner does not count. ANSI sequences and EL occupy no columns. */
+static void assert_rows_fit(const char *out, int max_cols)
+{
+    const char *p = out;
+    for (;;) {
+        const char *nl = strstr(p, "\r\n");
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        assert((int)tui_utf8_display_width_ansi(p, len) <= max_cols);
+        if (!nl)
+            break;
+        p = nl + 2;
+    }
+}
+
 static void test_empty_popup_renders_nothing_by_default(void)
 {
     TuiListPopup *p = tui_list_popup_create();
@@ -788,6 +805,58 @@ static void test_footer_is_a_last_inert_row(void)
         crlf++;
     assert(crlf == 1); /* no trailing break without a footer */
     free(out);
+    tui_list_popup_free(p);
+}
+
+static void test_title_row_is_clipped_to_width(void)
+{
+    TuiListPopup *p = tui_list_popup_create();
+    const char *items[] = { "models/alpha" };
+    tui_list_popup_set_items(p, items, 1);
+    tui_list_popup_set_terminal_size(p, 40, 24);
+    tui_list_popup_set_empty_text(p, "no matches");
+    tui_list_popup_set_filter(
+        p, "a-very-long-query-that-matches-nothing-at-all");
+    tui_list_popup_show(p, 0);
+
+    char *out = render_popup(p);
+    assert_rows_fit(out, 40);
+    /* The title row is clipped to the popup width, not emitted whole. */
+    const char *nl = strstr(out, "\r\n");
+    assert(nl != NULL);
+    assert((int)tui_utf8_display_width_ansi(out, (size_t)(nl - out)) == 40);
+    assert(strstr(out, "(0/1)") == NULL);
+    free(out);
+    tui_list_popup_free(p);
+}
+
+static void test_rows_never_exceed_terminal_width(void)
+{
+    TuiListPopup *p = tui_list_popup_create();
+    const char *items[] = { "alpha", "beta" };
+    const char *metas[] = { "1M", "2M" };
+    tui_list_popup_set_items_meta(p, items, metas, 2);
+    tui_list_popup_set_title(p, "files");
+    tui_list_popup_set_footer(p, "enter pick  esc close");
+    tui_list_popup_set_empty_text(p, "no matches");
+    tui_list_popup_show(p, 0);
+
+    /* Below MIN_POPUP_WIDTH the terminal width is the final cap, and
+     * even a 1-column terminal still gets rows of at most 1 column. */
+    for (int w = 1; w <= 24; w++) {
+        tui_list_popup_set_terminal_size(p, w, 24);
+        char *out = render_popup(p);
+        assert_rows_fit(out, w);
+        free(out);
+    }
+
+    /* An explicit popup width is capped by the terminal too. */
+    tui_list_popup_set_size(p, 40, 4);
+    tui_list_popup_set_terminal_size(p, 10, 24);
+    char *out = render_popup(p);
+    assert_rows_fit(out, 10);
+    free(out);
+
     tui_list_popup_free(p);
 }
 
@@ -878,6 +947,8 @@ int main(void)
     RUN_TEST(test_empty_popup_renders_nothing_by_default);
     RUN_TEST(test_empty_text_draws_title_and_one_inert_row);
     RUN_TEST(test_footer_is_a_last_inert_row);
+    RUN_TEST(test_title_row_is_clipped_to_width);
+    RUN_TEST(test_rows_never_exceed_terminal_width);
     RUN_TEST(test_set_selected_preselects_and_scrolls);
 
     printf("\n%d/%d tests passed.\n", tests_passed, tests_run);

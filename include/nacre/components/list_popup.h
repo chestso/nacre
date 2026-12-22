@@ -46,7 +46,8 @@ typedef struct TuiListPopup
     int scroll_offset; /* First visible item index */
 
     /* Layout */
-    int width;       /* Total popup width (border inclusive), 0 = auto */
+    int width;       /* Total popup width (border inclusive), 0 = auto;
+                        capped to terminal_width when wider */
     int max_visible; /* Max visible rows before scrolling (0 = auto) */
     int terminal_width;
     int terminal_height;

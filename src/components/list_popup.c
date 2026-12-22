@@ -227,17 +227,23 @@ static void build_title(const TuiListPopup *p, char *buf, size_t buflen)
 
 static int compute_popup_width(const TuiListPopup *p)
 {
-    if (p->width > 0)
-        return p->width;
+    int term_w = p->terminal_width > 0 ? p->terminal_width : 80;
+    if (p->width > 0) {
+        int w = p->width;
+        if (w > term_w)
+            w = term_w;
+        return w;
+    }
 
     int content_w = max_item_display_width(p);
     /* +1 for bar, +1 for indent after bar */
     int w = content_w + BAR_WIDTH + 1;
 
-    /* Title line can make it wider — compute the actual rendered title */
-    if (p->title) {
-        char title_buf[256];
-        build_title(p, title_buf, sizeof(title_buf));
+    /* The rendered title can make it wider (a filter's `"query" (n/m)`
+     * line exists even without a title). */
+    char title_buf[256];
+    build_title(p, title_buf, sizeof(title_buf));
+    if (title_buf[0]) {
         int title_w = (int)str_display_width(title_buf);
         if (title_w > w)
             w = title_w;
@@ -254,11 +260,12 @@ static int compute_popup_width(const TuiListPopup *p)
         }
     }
 
-    int term_w = p->terminal_width > 0 ? p->terminal_width : 80;
-    if (w > term_w)
-        w = term_w;
     if (w < MIN_POPUP_WIDTH)
         w = MIN_POPUP_WIDTH;
+    /* The terminal width is the final cap: a minimum is a preference,
+     * never a reason to paint wider than the screen. */
+    if (w > term_w)
+        w = term_w;
     return w;
 }
 
@@ -666,12 +673,20 @@ static void emit_pad(DynamicBuffer *out, int cols)
         dynamic_buffer_append_str(out, " ");
 }
 
+/* Columns left for a row's content after the accent bar and its one-space
+ * indent. A row is `bar + [space + content]`, clipped to `width`. */
+static int row_content_width(int width)
+{
+    int w = width - (BAR_WIDTH + 1);
+    return w > 0 ? w : 0;
+}
+
 /* One non-selectable row (the empty-state line, the footer hint): the
  * unselected row's bar and background, the text in the meta color (the
  * popup's muted role; the border color when no meta color is set),
  * clipped and padded to the row width. */
 static void emit_note_row(const TuiListPopup *p, DynamicBuffer *out,
-                          const char *text, int content_width)
+                          const char *text, int width)
 {
     emit_fg(out, p->border_color);
     emit_bg(out, p->selected_bg);
@@ -679,10 +694,9 @@ static void emit_note_row(const TuiListPopup *p, DynamicBuffer *out,
     emit_bg(out, p->selected_bg);
     emit_fg(out, p->meta_color.type != TUI_COLOR_NONE ? p->meta_color
                                                       : p->border_color);
-    dynamic_buffer_append_str(out, " ");
-    int text_max = content_width - 1;
-    if (text_max < 1)
-        text_max = 1;
+    if (width > BAR_WIDTH)
+        dynamic_buffer_append_str(out, " ");
+    int text_max = row_content_width(width);
     int cols = emit_clipped(out, text, text_max);
     emit_pad(out, text_max - cols);
     dynamic_buffer_append_str(out, SGR_RESET);
@@ -696,15 +710,12 @@ static void emit_title_line(const TuiListPopup *p, DynamicBuffer *out,
     build_title(p, title_buf, sizeof(title_buf));
     if (!title_buf[0])
         return;
-    /* Title bg spans full width */
+    /* Title bg spans full width; an overlong title is clipped through the
+     * width-aware fit so the row cannot outrun the terminal. */
     emit_bg(out, p->selected_bg);
     emit_fg(out, p->title_color);
-    dynamic_buffer_append_str(out, title_buf);
-
-    /* Pad to full width */
-    int title_w = (int)str_display_width(title_buf);
-    for (int i = title_w; i < width; i++)
-        dynamic_buffer_append_str(out, " ");
+    int cols = emit_clipped(out, title_buf, width);
+    emit_pad(out, width - cols);
 
     dynamic_buffer_append_str(out, SGR_RESET);
     dynamic_buffer_append_str(out, EL_TO_END);
@@ -724,13 +735,12 @@ void tui_list_popup_view(const TuiListPopup *p, DynamicBuffer *out)
         if (p->empty_text && *p->empty_text) {
             int w = compute_popup_width(p);
             emit_title_line(p, out, w);
-            emit_note_row(p, out, p->empty_text, w - BAR_WIDTH);
+            emit_note_row(p, out, p->empty_text, w);
         }
         return;
     }
 
     int width = compute_popup_width(p);
-    int content_width = width - BAR_WIDTH; /* space for text after bar */
 
     /* Title line (or, when filtering without a title, the query line) */
     emit_title_line(p, out, width);
@@ -769,39 +779,43 @@ void tui_list_popup_view(const TuiListPopup *p, DynamicBuffer *out)
             emit_fg(out, p->item_color);
         }
 
-        /* 1-space indent after bar */
-        dynamic_buffer_append_str(out, " ");
+        /* 1-space indent after bar (when the width has room for it) */
+        if (width > BAR_WIDTH)
+            dynamic_buffer_append_str(out, " ");
 
         /* Item text, then right-aligned metadata (when the item has
          * any), filling the row to exactly text_max columns. The item
          * text truncates first; the meta column is anchored to the
          * right edge, so a long id can never push a badge off-screen. */
-        int text_max = content_width - 1;
-        if (text_max < 1)
-            text_max = 1;
+        int text_max = row_content_width(width);
 
         const char *item = p->items[idx];
         const char *meta = p->metas ? p->metas[idx] : NULL;
         int meta_w = (meta && *meta) ? str_display_width(meta) : 0;
 
-        int main_max = text_max;
-        if (meta_w > 0) {
-            main_max = text_max - meta_w - META_GAP;
-            if (main_max < 1)
-                main_max = 1;
-        }
+        if (text_max > 0) {
+            int main_max = text_max;
+            int use_meta = meta_w > 0 && text_max > META_GAP + 1;
+            if (use_meta) {
+                main_max = text_max - meta_w - META_GAP;
+                if (main_max < 1)
+                    main_max = 1;
+            }
 
-        int main_cols = emit_clipped(out, item, main_max);
-        emit_pad(out, main_max - main_cols);
+            int main_cols = emit_clipped(out, item, main_max);
+            emit_pad(out, main_max - main_cols);
 
-        if (meta_w > 0) {
-            int gap = text_max - main_max - meta_w;
-            if (gap < META_GAP)
-                gap = META_GAP; /* only when narrower than the target */
-            emit_pad(out, gap);
-            if (p->meta_color.type != TUI_COLOR_NONE)
-                emit_fg(out, p->meta_color);
-            emit_clipped(out, meta, text_max - main_max - gap);
+            if (use_meta) {
+                int gap = text_max - main_max - meta_w;
+                if (gap < META_GAP)
+                    gap = META_GAP; /* only when narrower than the target */
+                emit_pad(out, gap);
+                if (p->meta_color.type != TUI_COLOR_NONE)
+                    emit_fg(out, p->meta_color);
+                int meta_max = text_max - main_max - gap;
+                if (meta_max > 0)
+                    emit_clipped(out, meta, meta_max);
+            }
         }
 
         dynamic_buffer_append_str(out, SGR_RESET);
@@ -814,7 +828,7 @@ void tui_list_popup_view(const TuiListPopup *p, DynamicBuffer *out)
     }
 
     if (has_footer)
-        emit_note_row(p, out, p->footer, content_width);
+        emit_note_row(p, out, p->footer, width);
 }
 
 /* ===== component vtable ===== */

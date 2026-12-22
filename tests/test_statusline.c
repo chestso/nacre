@@ -246,7 +246,7 @@ static void test_several_right_segments(void)
 
 /* nevermore's row at four widths — the model's elision ladder end to end:
  * the identity gives first (elided, then dropped), the rule keeps a column,
- * the fixed chrome is never touched. */
+ * and a row narrower than the fixed chrome is hard-trimmed at the edge. */
 static void test_nevermore_ladder(void)
 {
     const char *ident = "openrouter \xc2\xb7 meta-llama/llama-3.3-70b";
@@ -281,11 +281,12 @@ static void test_nevermore_ladder(void)
     assert(strstr(row, "\xe2\x94\x80") != NULL);
     free(row);
 
-    /* 17: narrower than the fixed chrome — the row overflows (the
-     * terminal's EL clears the tail); the chrome is NOT cut. */
+    /* 17: narrower than the fixed chrome — the row is hard-trimmed to
+     * the width it laid out against (never wrapped). */
     tui_statusline_set_terminal_width(sl, 17);
     row = painted_row(sl);
-    assert(strncmp(row, "X ctx 12.4K/200.0K ", 19) == 0);
+    assert(strcmp(row, "X ctx 12.4K/200.0") == 0);
+    assert(cols_of(row) == 17);
     assert(strstr(row, "openrouter") == NULL);
     free(row);
 
@@ -304,12 +305,32 @@ static void test_elision_keeps_head_and_marks_cut(void)
     assert(cols_of(row) == 6);
     free(row);
 
-    /* A FIXED segment of the same text is never cut: the row overflows
-     * into the terminal's EL instead. */
+    /* A FIXED segment is not elided by the priority ladder; when it
+     * alone exceeds the row, the composed row is hard-trimmed to the
+     * width (no cut marker, no wrapping). */
     segs[0].priority = 0;
     tui_statusline_set_segments(sl, segs, 1);
     row = painted_row(sl);
-    assert(strcmp(row, "abcdefghij") == 0);
+    assert(strcmp(row, "abcdef") == 0);
+    assert(cols_of(row) == 6);
+    free(row);
+    tui_statusline_free(sl);
+}
+
+/* The hard-trim lands on a grapheme boundary: a wide cluster that does
+ * not fit the last column is left out entirely, and the pieces are
+ * trimmed in step so styled output is still exactly the width. */
+static void test_fixed_overflow_wide_cluster_trimmed(void)
+{
+    TuiStatusLine *sl = tui_statusline_create();
+    tui_statusline_set_terminal_width(sl, 3);
+    TuiSegment segs[1] = { seg("\xe6\xbc\xa2\xe5\xad\x97", TUI_SEGMENT_LEFT, 0,
+                               0, 0) };
+    tui_statusline_set_segments(sl, segs, 1);
+
+    char *row = painted_row(sl);
+    assert(strcmp(row, "\xe6\xbc\xa2") == 0); /* one 2-cell cluster */
+    assert(cols_of(row) == 2);                /* never 3 (split cluster) */
     free(row);
     tui_statusline_free(sl);
 }
@@ -683,6 +704,7 @@ int main(void)
     RUN_TEST(test_several_right_segments);
     RUN_TEST(test_nevermore_ladder);
     RUN_TEST(test_elision_keeps_head_and_marks_cut);
+    RUN_TEST(test_fixed_overflow_wide_cluster_trimmed);
     RUN_TEST(test_elision_wide_cluster_boundary);
     RUN_TEST(test_min_cols_floors_before_shrinking);
     RUN_TEST(test_shrinking_continues_below_the_floor);
